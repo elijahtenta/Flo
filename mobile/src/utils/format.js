@@ -9,8 +9,8 @@ export function clock(ms, withSec) {
   return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + (withSec ? ':' + pad2(d.getSeconds()) : '');
 }
 
-// Unsigned BTC amount; fewer decimals as it gets larger.
-export function fmtBtc(v) {
+// Unsigned amount of a coin; fewer decimals as it gets larger.
+export function fmtAmount(v) {
   const a = Math.abs(v);
   const d = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 10 ? 2 : 3;
   return a.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -18,12 +18,12 @@ export function fmtBtc(v) {
 
 // Sign of the figure as it will be printed, so a net of 0.0002 is "0.000" and not "+0.000".
 export function signOf(v) {
-  return /[1-9]/.test(fmtBtc(v)) ? Math.sign(v) : 0;
+  return /[1-9]/.test(fmtAmount(v)) ? Math.sign(v) : 0;
 }
 
-export function fmtSignedBtc(v) {
+export function fmtSignedAmount(v) {
   const s = signOf(v);
-  return (s > 0 ? '+' : s < 0 ? MINUS : '') + fmtBtc(v);
+  return (s > 0 ? '+' : s < 0 ? MINUS : '') + fmtAmount(v);
 }
 
 // Unsigned, shortened dollar amount.
@@ -36,7 +36,11 @@ export function fmtUsd(v) {
   return '$' + Math.round(a);
 }
 
-export const fmtPriceBare = (p) => p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// A price in dollars. Coins worth less than a dollar need more decimals to show a move at all.
+export function fmtPriceBare(p) {
+  const d = p >= 1 ? 2 : p >= 0.1 ? 4 : 5;
+  return p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
 export const fmtPrice = (p) => '$' + fmtPriceBare(p);
 
 // Size of one trade.
@@ -44,6 +48,13 @@ export function fmtSize(s) {
   if (s >= 100) return s.toFixed(2);
   if (s >= 0.0001) return s.toFixed(4);
   return '<0.0001';
+}
+
+// A trade size step as a short label: 0.01, 500, 5K, 1M.
+export function fmtStep(v) {
+  if (v >= 1e6) return +(v / 1e6).toPrecision(3) + 'M';
+  if (v >= 1e3) return +(v / 1e3).toPrecision(3) + 'K';
+  return String(v);
 }
 
 export const fmtCount = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's');

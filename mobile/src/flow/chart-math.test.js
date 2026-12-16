@@ -116,6 +116,14 @@ test('a flat price still gets a scale around it', () => {
   assert.deepEqual(m.ticks.map((t) => t.label), ['99', '100', '101']);
 });
 
+test('a coin worth cents gets price ticks with enough decimals to tell them apart', () => {
+  const m = priceModel(columns({ 5: { price: 0.0434 }, 6: { price: 0.0437 }, 7: { price: 0.0436 } }), G);
+  assert.deepEqual(m.ticks.map((t) => t.label), ['0.0434', '0.0436']);
+  // A flat price gets a scale of one percent either side, not of whole dollars.
+  const flat = priceModel(columns({ 3: { price: 0.04364 }, 4: { price: 0.04364 } }), G);
+  assert.deepEqual(flat.ticks.map((t) => t.label), ['0.0435', '0.0440']);
+});
+
 test('with no price yet the price chart is flagged empty', () => {
   const m = priceModel(columns(), G);
   assert.equal(m.hasData, false);

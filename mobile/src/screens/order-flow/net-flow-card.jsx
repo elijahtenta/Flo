@@ -4,20 +4,21 @@ import { Arrow } from '@/components/arrow';
 import { Card } from '@/components/card';
 import { Num } from '@/components/num';
 import { tabular, useTheme } from '@/theme';
-import { fmtBtc, fmtCount } from '@/utils/format';
+import { fmtAmount, fmtCount } from '@/utils/format';
 
-// The headline: BTC bought minus BTC sold over the window, and how the volume splits.
-export function NetFlowCard({ net, sum }) {
+// The headline: coin bought minus coin sold over the window, and how the volume splits.
+// `unit` is the coin's symbol.
+export function NetFlowCard({ net, sum, unit }) {
   const t = useTheme();
   const { split } = net;
   return (
     <Card style={styles.card}>
       <Text style={[styles.title, tabular, { color: t.text2 }]}>{net.title}</Text>
 
-      <View style={styles.heroRow} accessible accessibilityLabel={net.value + ' BTC. ' + net.sub}>
+      <View style={styles.heroRow} accessible accessibilityLabel={net.value + ' ' + unit + '. ' + net.sub}>
         <Arrow sign={net.sign} size={16} />
         <Num value={net.value} size={46} style={styles.heroValue} />
-        <Text style={[styles.unit, { color: t.text2 }]}>BTC</Text>
+        <Text style={[styles.unit, { color: t.text2 }]}>{unit}</Text>
       </View>
       <Text style={[styles.sub, tabular, { color: t.text }]}>{net.sub}</Text>
 
@@ -43,20 +44,20 @@ export function NetFlowCard({ net, sum }) {
       )}
 
       <View style={styles.legend}>
-        <LegendRow color={t.buy} name="Bought" volume={sum.buy} count={sum.nBuy} />
-        <LegendRow color={t.sell} name="Sold" volume={sum.sell} count={sum.nSell} />
+        <LegendRow color={t.buy} name="Bought" volume={sum.buy} count={sum.nBuy} unit={unit} />
+        <LegendRow color={t.sell} name="Sold" volume={sum.sell} count={sum.nSell} unit={unit} />
       </View>
     </Card>
   );
 }
 
-function LegendRow({ color, name, volume, count }) {
+function LegendRow({ color, name, volume, count, unit }) {
   const t = useTheme();
   return (
     <View style={styles.legendRow}>
       <View style={[styles.swatch, { backgroundColor: color }]} />
       <Text style={[styles.legendText, { color: t.text }]}>{name}</Text>
-      <Text style={[styles.legendText, tabular, { color: t.text }]}>{fmtBtc(volume)} BTC</Text>
+      <Text style={[styles.legendText, tabular, { color: t.text }]}>{fmtAmount(volume)} {unit}</Text>
       <Text style={[styles.legendText, tabular, { color: t.text2 }]}>{fmtCount(count, 'trade')}</Text>
     </View>
   );

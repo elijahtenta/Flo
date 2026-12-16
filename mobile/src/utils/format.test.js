@@ -2,25 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  clock, fmtAxis, fmtBtc, fmtCount, fmtPrice, fmtPriceBare, fmtSignedBtc, fmtSize, fmtUsd, niceCeil, signOf,
+  clock, fmtAxis, fmtAmount, fmtCount, fmtPrice, fmtPriceBare, fmtSignedAmount, fmtSize, fmtUsd, niceCeil, signOf, fmtStep,
 } from './format.js';
 
 // Run with TZ=UTC (see the test script) so clock times are the same on every machine.
 
 test('BTC amounts get fewer decimals as they get larger, and never a sign', () => {
-  assert.equal(fmtBtc(2.4691), '2.469');
-  assert.equal(fmtBtc(12.344), '12.34');
-  assert.equal(fmtBtc(123.46), '123.5');
-  assert.equal(fmtBtc(1234.6), '1,235');
-  assert.equal(fmtBtc(-0.5), '0.500');
+  assert.equal(fmtAmount(2.4691), '2.469');
+  assert.equal(fmtAmount(12.344), '12.34');
+  assert.equal(fmtAmount(123.46), '123.5');
+  assert.equal(fmtAmount(1234.6), '1,235');
+  assert.equal(fmtAmount(-0.5), '0.500');
 });
 
 test('a signed BTC amount takes its sign from the rounded figure', () => {
-  assert.equal(fmtSignedBtc(0.0006), '+0.001');
-  assert.equal(fmtSignedBtc(-2.5), '−2.500');
-  assert.equal(fmtSignedBtc(0.0002), '0.000');
-  assert.equal(fmtSignedBtc(-0.0004), '0.000');
-  assert.equal(fmtSignedBtc(0), '0.000');
+  assert.equal(fmtSignedAmount(0.0006), '+0.001');
+  assert.equal(fmtSignedAmount(-2.5), '−2.500');
+  assert.equal(fmtSignedAmount(0.0002), '0.000');
+  assert.equal(fmtSignedAmount(-0.0004), '0.000');
+  assert.equal(fmtSignedAmount(0), '0.000');
 });
 
 test('signOf is zero for amounts that round to zero', () => {
@@ -78,4 +78,15 @@ test('clock shows local time, with seconds only when asked', () => {
   const t = Date.UTC(2026, 11, 12, 8, 5, 9);
   assert.equal(clock(t, false), '08:05');
   assert.equal(clock(t, true), '08:05:09');
+});
+
+test('prices under a dollar show enough decimals to see a move', () => {
+  assert.equal(fmtPrice(43616.6), '$43,616.60');
+  assert.equal(fmtPrice(54.91), '$54.91');
+  assert.equal(fmtPrice(0.7297), '$0.7297');
+  assert.equal(fmtPriceBare(0.04364), '0.04364');
+});
+
+test('trade size steps are written short', () => {
+  assert.deepEqual([0.01, 0.3, 30, 500, 5000, 50000, 100000, 1000000].map(fmtStep), ['0.01', '0.3', '30', '500', '5K', '50K', '100K', '1M']);
 });

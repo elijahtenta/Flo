@@ -14,15 +14,36 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // ---------- the coins ----------
+
+  // Each coin trades against US dollars on both exchanges: `coinbase` and `bitstamp` are its
+  // market names there. `edges` are its trade size classes, in the coin itself. A coin worth
+  // cents needs far bigger steps than one worth thousands of dollars, so each has its own,
+  // set so the three steps sit near $500, $5,000 and $50,000 of the coin.
+  // Bitcoin comes first and is the one shown when nothing else has been chosen.
+  const COINS = [
+    { id: 'BTC', name: 'Bitcoin', coinbase: 'BTC-USD', bitstamp: 'btcusd', edges: [0.01, 0.1, 1] },
+    { id: 'ETH', name: 'Ethereum', coinbase: 'ETH-USD', bitstamp: 'ethusd', edges: [0.3, 3, 30] },
+    { id: 'SOL', name: 'Solana', coinbase: 'SOL-USD', bitstamp: 'solusd', edges: [10, 100, 1000] },
+    { id: 'XRP', name: 'XRP', coinbase: 'XRP-USD', bitstamp: 'xrpusd', edges: [500, 5000, 50000] },
+    { id: 'DOGE', name: 'Dogecoin', coinbase: 'DOGE-USD', bitstamp: 'dogeusd', edges: [10000, 100000, 1000000] },
+  ];
+
+  // The coin with this id, or Bitcoin when the id is unknown (an old or damaged saved choice).
+  function coinById(id) {
+    return COINS.find((c) => c.id === id) || COINS[0];
+  }
+
   // ---------- trade size classes ----------
 
-  // Class 0: under 0.01 BTC, 1: 0.01 to 0.1, 2: 0.1 to 1, 3: 1 and up.
-  const SIZE_EDGES = [0.01, 0.1, 1];
+  // Class 0: under the first edge, 1 and 2: between edges, 3: the last edge and up.
+  // For Bitcoin that is under 0.01 BTC, 0.01 to 0.1, 0.1 to 1, and 1 and up.
+  const SIZE_EDGES = COINS[0].edges;
   const N_CLASSES = SIZE_EDGES.length + 1;
 
-  function sizeClass(size) {
+  function sizeClass(size, edges = SIZE_EDGES) {
     let c = 0;
-    for (const edge of SIZE_EDGES) if (size >= edge) c++;
+    for (const edge of edges) if (size >= edge) c++;
     return c;
   }
 
@@ -63,6 +84,16 @@
       price: parseFloat(d.price_str != null ? d.price_str : d.price),
       key: takerOrder != null ? 'o' + takerOrder : 't' + d.id,
     };
+  }
+
+  // One connection follows one market, and these say whether a live message belongs to it.
+  // They are the guard that keeps one coin's trades out of another's numbers: a message for
+  // any other market, or one that does not say which market it is for, is not counted.
+  function isCoinbaseTradeFor(m, product) {
+    return !!m && (m.type === 'match' || m.type === 'last_match') && m.product_id === product;
+  }
+  function isBitstampTradeFor(m, pair) {
+    return !!m && m.event === 'trade' && m.channel === 'live_trades_' + pair && m.data != null;
   }
 
   function normalizeBitstampRest(r) {
@@ -183,12 +214,20 @@
   //   firstLiveId()    id of the first trade the live stream sent on this connection, or null
   //   onPage(trades)   called with each page, newest first
   //   isCurrent()      false once a newer connection has taken over
-  const COINBASE_TRADES = 'https://api.exchange.coinbase.com/products/BTC-USD/trades?limit=1000';
+  //   product          the Coinbase market, Bitcoin's unless another is given
+  function coinbaseTradesUrl(product) {
+    return 'https://api.exchange.coinbase.com/products/' + product + '/trades?limit=1000';
+  }
+  function bitstampHistoryUrl(pair) {
+    return 'https://www.bitstamp.net/api/v2/transactions/' + pair + '/?time=hour';
+  }
 
   async function downloadCoinbaseHistory({
     fetchJson, sleep, firstLiveId, floorId, horizonMs, onPage,
     isCurrent = () => true, maxPages = 80, maxTries = 8, now = Date.now,
+    product = COINS[0].coinbase,
   }) {
+    const COINBASE_TRADES = coinbaseTradesUrl(product);
     for (let i = 0; i < 15 && firstLiveId() == null; i++) await sleep(200);
 
     let rows, meetsLive = true;
@@ -246,12 +285,13 @@
   }
 
   class FlowStore {
-    constructor({ retentionSec = 3900, tinyLimit = 300 } = {}) {
+    constructor({ retentionSec = 3900, tinyLimit = 300, edges = SIZE_EDGES } = {}) {
       this.retentionSec = retentionSec;
       this.tinyLimit = tinyLimit;
+      this.edges = edges;       // the size classes of the coin this store holds
       this.buckets = new Map(); // unix second -> bucket (one store holds one exchange's trades)
-      this.prints = [];         // prints of 0.01 BTC and up, oldest first
-      this.tiny = [];           // the latest few prints under 0.01 BTC, oldest first
+      this.prints = [];         // prints of the first size edge and up, oldest first
+      this.tiny = [];           // the latest few prints under the first size edge, oldest first
       this.horizonMs = -Infinity;
     }
 
@@ -260,7 +300,7 @@
       const sec = Math.floor(p.ts / 1000);
       let b = this.buckets.get(sec);
       if (!b) { b = newBucket(); this.buckets.set(sec, b); }
-      const cls = sizeClass(p.size);
+      const cls = sizeClass(p.size, this.edges);
       const usd = p.size * p.price;
       if (p.side === 'buy') { b.buy[cls] += p.size; b.buyUsd[cls] += usd; b.nBuy[cls]++; }
       else { b.sell[cls] += p.size; b.sellUsd[cls] += usd; b.nSell[cls]++; }
@@ -386,8 +426,14 @@
   }
 
   return {
+    COINS,
+    coinById,
     SIZE_EDGES,
     sizeClass,
+    isCoinbaseTradeFor,
+    isBitstampTradeFor,
+    coinbaseTradesUrl,
+    bitstampHistoryUrl,
     normalizeCoinbaseMatch: normalizeCoinbase,
     normalizeCoinbaseRest: normalizeCoinbase,
     normalizeBitstampLive,

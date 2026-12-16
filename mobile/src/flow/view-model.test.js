@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import FC from './flow-core.js';
-import { SIZES, WINDOWS, buildView, netFlowView, noteLine, statusLine, tapeSubtitle } from './view-model.js';
+import { COINS, SIZES, WINDOWS, buildView, netFlowView, noteLine, sizesFor, statusLine, tapeSubtitle } from './view-model.js';
 
 // Run with TZ=UTC (see the test script) so clock times are the same on every machine.
 
@@ -178,4 +178,39 @@ test('the view reports the price and its change across the window', () => {
 test('with no price yet the view shows a dash and no change', () => {
   const view = buildView(pair(), NOW, WIN_15M, ALL);
   assert.deepEqual(view.price, { text: '—', sign: 0, change: '' });
+});
+
+// ---------- more than one coin ----------
+
+test('Bitcoin is the first coin and its size choices are unchanged', () => {
+  assert.equal(COINS[0].id, 'BTC');
+  assert.deepEqual(SIZES.map((s) => s.label), ['All', '0.01+', '0.1+', '1+']);
+  assert.equal(SIZES[3].long, 'trades of 1 BTC and up');
+});
+
+test('each coin offers size choices in its own units', () => {
+  const by = (id) => sizesFor(COINS.find((c) => c.id === id));
+  assert.deepEqual(by('ETH').map((s) => s.label), ['All', '0.3+', '3+', '30+']);
+  assert.deepEqual(by('SOL').map((s) => s.label), ['All', '10+', '100+', '1K+']);
+  assert.deepEqual(by('XRP').map((s) => s.label), ['All', '500+', '5K+', '50K+']);
+  assert.deepEqual(by('DOGE').map((s) => s.label), ['All', '10K+', '100K+', '1M+']);
+  assert.equal(by('DOGE')[3].long, 'trades of 1,000,000 DOGE and up');
+  assert.deepEqual(by('ETH').map((s) => s.cls), [0, 1, 2, 3]);
+});
+
+test('a view says which coin it is for, and a size filter uses that coin\'s steps', () => {
+  const eth = COINS.find((c) => c.id === 'ETH');
+  const venues = [venue('coinbase', 'Coinbase', { store: new FC.FlowStore({ edges: eth.edges }) }),
+    venue('bitstamp', 'Bitstamp', { store: new FC.FlowStore({ edges: eth.edges }) })];
+  venues[0].store.addPrint({ venue: 'coinbase', ts: T0 + 1000, side: 'buy', size: 5, price: 1364, fills: 1 });
+  venues[0].store.addPrint({ venue: 'coinbase', ts: T0 + 2000, side: 'sell', size: 40, price: 1363, fills: 1 });
+  const all = buildView(venues, NOW, WIN_15M, sizesFor(eth)[0], eth);
+  assert.equal(all.coin, 'ETH');
+  assert.equal(all.net.value, '−35.00');
+  const big = buildView(venues, NOW, WIN_15M, sizesFor(eth)[3], eth); // 30 ETH and up
+  assert.equal(big.net.title, 'Net flow · last 15 min · trades of 30 ETH and up');
+  assert.equal(big.sum.nBuy, 0);
+  assert.equal(big.sum.nSell, 1);
+  // Left unnamed, a view is Bitcoin's.
+  assert.equal(buildView(pair(), NOW, WIN_15M, ALL).coin, 'BTC');
 });

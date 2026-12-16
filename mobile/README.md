@@ -1,7 +1,8 @@
-# BTC order flow
+# Flo
 
-A live view of bitcoin buying versus selling, built with React Native and Expo. It reads the public
-BTC-USD trade feeds of Coinbase and Bitstamp directly from the phone. There is no account, key or
+Flo is a live view of crypto buying versus selling, built with React Native and Expo. It reads the
+public trade feeds of Coinbase and Bitstamp directly from the phone, for Bitcoin (the default),
+Ethereum, Solana, XRP or Dogecoin against US dollars. Pick the coin at the top of the screen. There is no account, key or
 server of its own.
 
 ## Run it
@@ -21,8 +22,9 @@ Ports 8081 and 8082 are used by other projects on this Mac, which is why this on
 
 ## Use it away from this Mac
 
-The app is published to the Expo project `@elitenta/btc-order-flow`, on the `preview` channel, for
-iPhone. Expo Go can open the published version from anywhere, with no server running here:
+An earlier version of the app was published to the Expo project `@elitenta/btc-order-flow`, on the
+`preview` channel, for iPhone, from before the app was named Flo and before it had other coins.
+The app's slug is now `flo`, so publishing again may need that Expo project renamed to match. Expo Go can open the published version from anywhere, with no server running here:
 
 ```text
 exp://u.expo.dev/1a710b79-97b3-46ae-845b-0d60cbd91581?runtime-version=1.0.0&channel-name=preview
@@ -70,7 +72,7 @@ Buying is green and selling is purple, so the data colours are the theme colours
 also always carried by position, an arrow or a word, never by colour alone.
 
 Every number is set in the plain system font (San Francisco on an iPhone) at regular weight,
-with tabular figures so digits keep their width as the numbers change. A trade of 1 BTC or more
+with tabular figures so digits keep their width as the numbers change. A trade in the coin's largest size class (1 BTC or more, for Bitcoin)
 has a tinted row.
 
 - Earlier looks are saved in `../backups/`: `mobile-src-original-plus-lcd.tgz` (plain cards with
@@ -82,7 +84,8 @@ has a tinted row.
 ## What the numbers mean
 
 - A **buy** is an order that took the price on offer; a **sell** is one that took the bid.
-- **Net flow** is BTC bought minus BTC sold over the chosen window.
+- **Net flow** is the coin bought minus the coin sold over the chosen window.
+- **Trade size** steps are each coin's own, set near $500, $5,000 and $50,000 of that coin.
 - The pieces of one order are shown as one trade.
 - An exchange is counted only once its trades for the whole window are loaded. The line under the
   price names the exchanges being counted.

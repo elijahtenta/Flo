@@ -6,13 +6,13 @@ import { Inset } from '@/components/inset';
 import { Num } from '@/components/num';
 import { columnAt, frame } from '@/flow/chart-math';
 import { tabular, useTheme } from '@/theme';
-import { clock, fmtBtc, fmtPrice, fmtSignedBtc } from '@/utils/format';
+import { clock, fmtAmount, fmtPrice, fmtSignedAmount } from '@/utils/format';
 
 import { BARS_H, BarsChart, CumChart, PriceChart } from './charts';
 
 // The readout, the three charts, and the same figures as a table.
 // Touch or drag across the charts to read one time slice; the readout shows the latest otherwise.
-export function ChartsCard({ cols, win, resetKey }) {
+export function ChartsCard({ cols, win, unit, resetKey }) {
   const t = useTheme();
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState(null); // { key, t0 }: the column being read
@@ -45,10 +45,10 @@ export function ChartsCard({ cols, win, resetKey }) {
           ) : null}
         </View>
         <View style={styles.readoutGrid}>
-          <Figure value={fmtBtc(shown.buy)} label="Bought" keyColor={t.buy} />
-          <Figure value={fmtBtc(shown.sell)} label="Sold" keyColor={t.sell} />
-          <Figure value={fmtSignedBtc(shown.net)} label="Net" />
-          <Figure value={fmtSignedBtc(shown.cum)} label="Running net" keyColor={t.text2} />
+          <Figure value={fmtAmount(shown.buy)} label="Bought" keyColor={t.buy} />
+          <Figure value={fmtAmount(shown.sell)} label="Sold" keyColor={t.sell} />
+          <Figure value={fmtSignedAmount(shown.net)} label="Net" />
+          <Figure value={fmtSignedAmount(shown.cum)} label="Running net" keyColor={t.text2} />
           <Figure value={shown.price == null ? '—' : fmtPrice(shown.price)} label="Price" keyColor={t.price} wide />
         </View>
       </Inset>
@@ -64,16 +64,16 @@ export function ChartsCard({ cols, win, resetKey }) {
         accessibilityLabel="Charts of net flow, running net flow and price"
         accessibilityHint="Swipe up or down to step through time slices"
         accessibilityValue={{
-          text: span + ': bought ' + fmtBtc(shown.buy) + ', sold ' + fmtBtc(shown.sell) + ', running net ' +
-            fmtSignedBtc(shown.cum) + (shown.price == null ? '' : ', price ' + fmtPrice(shown.price)),
+          text: span + ': bought ' + fmtAmount(shown.buy) + ', sold ' + fmtAmount(shown.sell) + ', running net ' +
+            fmtSignedAmount(shown.cum) + (shown.price == null ? '' : ', price ' + fmtPrice(shown.price)),
         }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={(e) => pick((sel != null ? sel : last) + (e.nativeEvent.actionName === 'increment' ? 1 : -1))}>
         {/* The drawings ignore touches, so a touch position is always measured from this box. */}
         <View pointerEvents="none">
-          <Text style={[styles.title, { color: t.text2 }]}>Net flow every {win.col} (BTC)</Text>
+          <Text style={[styles.title, { color: t.text2 }]}>Net flow every {win.col} ({unit})</Text>
           {width > 0 ? <BarsChart cols={cols} sel={sel} width={width} /> : <View style={{ height: BARS_H }} />}
-          <Text style={[styles.title, styles.titleGap, { color: t.text2 }]}>Running net flow (BTC)</Text>
+          <Text style={[styles.title, styles.titleGap, { color: t.text2 }]}>Running net flow ({unit})</Text>
           {width > 0 ? <CumChart cols={cols} sel={sel} width={width} /> : null}
           <Text style={[styles.title, styles.titleGap, { color: t.text2 }]}>Price (USD)</Text>
           {width > 0 ? <PriceChart cols={cols} sel={sel} width={width} withSec={win.sec <= 300} /> : null}
@@ -122,7 +122,7 @@ function FlowTable({ cols, withSec }) {
       {rows.map((c) => (
         <View key={c.t0} style={[styles.tr, { borderBottomColor: t.grid }]}>
           {[
-            clock(c.t0, withSec), fmtBtc(c.buy), fmtBtc(c.sell), fmtSignedBtc(c.net), fmtSignedBtc(c.cum),
+            clock(c.t0, withSec), fmtAmount(c.buy), fmtAmount(c.sell), fmtSignedAmount(c.net), fmtSignedAmount(c.cum),
             c.price == null ? '—' : fmtPrice(c.price),
           ].map((text, i) => (
             <Text key={i} style={[styles.td, tabular, CELL[i], { color: t.text }]} numberOfLines={1}>{text}</Text>

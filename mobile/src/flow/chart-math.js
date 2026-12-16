@@ -88,13 +88,16 @@ export function priceModel(cols, f) {
     if (c.price > hi) hi = c.price;
   }
   if (lo === Infinity) return { hasData: false, ticks: [], points: [], line: '' };
-  if (hi === lo) { lo -= 1; hi += 1; }
+  // A flat price still gets a scale: one percent either side, so a coin worth cents is not
+  // drawn on a scale of whole dollars.
+  if (hi === lo) { const room = Math.abs(hi) * 0.01 || 1; lo -= room; hi += room; }
   const pad = (hi - lo) * 0.08;
   lo -= pad;
   hi += pad;
   const y = (v) => f.y1 - ((v - lo) / (hi - lo)) * (f.y1 - f.y0);
   const step = niceCeil((hi - lo) / 3);
-  const digits = step < 1 ? 2 : 0;
+  // Whole dollars for big steps; otherwise as many decimals as the step needs, at least two.
+  const digits = step >= 1 ? 0 : Math.max(2, Math.ceil(-Math.log10(step) - 1e-9));
   const ticks = [];
   for (let k = Math.ceil(lo / step); k * step <= hi + step * 1e-9; k++) {
     const v = k * step;

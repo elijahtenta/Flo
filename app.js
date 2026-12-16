@@ -1,6 +1,6 @@
 /*
- * The screen: connects to the public Coinbase and Bitstamp trade feeds, keeps the last hour
- * in memory, and redraws a couple of times a second. All arithmetic lives in flow-core.js.
+ * The screen: connects to the public Coinbase and Bitstamp trade feeds for one coin, keeps the
+ * last hour in memory, and redraws a couple of times a second. All arithmetic lives in flow-core.js.
  * Nothing here needs an account, a key or a server.
  */
 (function () {
@@ -18,19 +18,34 @@
     { label: '15m', long: '15 min', sec: 900, col: '30 sec' },
     { label: '1h', long: '1 hour', sec: 3600, col: '2 min' },
   ];
-  const SIZES = [
-    { cls: 0, label: 'All', long: '' },
-    { cls: 1, label: '0.01+', long: 'trades of 0.01 BTC and up' },
-    { cls: 2, label: '0.1+', long: 'trades of 0.1 BTC and up' },
-    { cls: 3, label: '1+', long: 'trades of 1 BTC and up' },
-  ];
+  // ---------- settings (remembered on this device) ----------
+
+  const SETTINGS_KEY = 'btc-order-flow'; // the name it has always been saved under
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch (e) { /* private mode: carry on with the defaults */ }
+
+  // The page follows one coin: Bitcoin unless another was chosen. Choosing another reloads the
+  // page, so nothing held for one coin can be counted for the next.
+  const COINS = FC.COINS;
+  const coin = FC.coinById(saved.coin);
+
+  // A trade size step as a short label: 0.01, 500, 5K, 1M.
+  function fmtStep(v) {
+    if (v >= 1e6) return +(v / 1e6).toPrecision(3) + 'M';
+    if (v >= 1e3) return +(v / 1e3).toPrecision(3) + 'K';
+    return String(v);
+  }
+  // Everything, then each of this coin's own steps and up.
+  const SIZES = [{ cls: 0, label: 'All', long: '' }].concat(coin.edges.map((edge, i) => (
+    { cls: i + 1, label: fmtStep(edge) + '+', long: 'trades of ' + edge.toLocaleString('en-US') + ' ' + coin.id + ' and up' }
+  )));
   const VENUE_CODE = { coinbase: 'CB', bitstamp: 'BS' };
 
   const $ = (id) => document.getElementById(id);
   const el = {
     status: $('status'), statusText: $('statusText'),
     price: $('price'), priceArrow: $('priceArrow'), priceChange: $('priceChange'),
-    windowSeg: $('windowSeg'), sizeSeg: $('sizeSeg'), note: $('note'),
+    coinSeg: $('coinSeg'), windowSeg: $('windowSeg'), sizeSeg: $('sizeSeg'), note: $('note'),
     netTitle: $('netTitle'), heroArrow: $('heroArrow'), heroValue: $('heroValue'), heroSub: $('heroSub'),
     split: $('split'), splitBuy: $('splitBuy'), splitSell: $('splitSell'),
     buyVol: $('buyVol'), buyCount: $('buyCount'), sellVol: $('sellVol'), sellCount: $('sellCount'),
@@ -41,17 +56,17 @@
     tapeSub: $('tapeSub'), tape: $('tape'),
   };
 
-  // ---------- settings (remembered on this device) ----------
-
   const ui = { win: 2, size: 0, sel: null }; // sel: { t0, pinned } = the column being read
-  try {
-    const saved = JSON.parse(localStorage.getItem('btc-order-flow') || '{}');
-    if (WINDOWS[saved.win]) ui.win = saved.win;
-    if (SIZES[saved.size]) ui.size = saved.size;
-  } catch (e) { /* private mode: carry on with the defaults */ }
-  function saveUi() {
-    try { localStorage.setItem('btc-order-flow', JSON.stringify({ win: ui.win, size: ui.size })); } catch (e) { /* ignore */ }
+  if (WINDOWS[saved.win]) ui.win = saved.win;
+  if (SIZES[saved.size]) ui.size = saved.size;
+  function saveUi(coinId) {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ coin: coinId || coin.id, win: ui.win, size: ui.size })); } catch (e) { /* ignore */ }
   }
+
+  // The coin's symbol, wherever the page names a unit.
+  for (const node of document.querySelectorAll('[data-coin]')) node.textContent = coin.id;
+  for (const node of document.querySelectorAll('[data-coin-name]')) node.textContent = coin.name;
+  $('sizeFilter').setAttribute('aria-label', 'Smallest trade to count, in ' + coin.id);
 
   // ---------- data ----------
 
@@ -59,7 +74,7 @@
 
   // Each exchange keeps its own trades, so one can be left out of a window it does not fully cover.
   function makeVenue(key, name, staleMs) {
-    const store = new FC.FlowStore();
+    const store = new FC.FlowStore({ edges: coin.edges });
     store.prune(Date.now());
     return {
       key, name, staleMs, store,
@@ -108,6 +123,7 @@
   function syncCoinbase(v, epoch, floorBefore) {
     return FC.downloadCoinbaseHistory({
       fetchJson, sleep,
+      product: coin.coinbase,
       firstLiveId: () => v.liveFirstId,
       floorId: floorBefore,
       horizonMs: Date.now() - HISTORY_MS,
@@ -120,7 +136,7 @@
   // Bitstamp hands over the whole last hour in one reply.
   async function syncBitstamp(v, epoch, floorBefore) {
     const startedAt = Date.now();
-    const rows = await fetchJson('https://www.bitstamp.net/api/v2/transactions/btcusd/?time=hour');
+    const rows = await fetchJson(FC.bitstampHistoryUrl(coin.bitstamp));
     if (epoch !== v.epoch) throw new Error('superseded');
     if (!Array.isArray(rows)) throw new Error('unexpected reply');
     const trades = rows.map(FC.normalizeBitstampRest).sort((a, b) => b.id - a.id);
@@ -136,10 +152,10 @@
     coinbase: {
       url: 'wss://ws-feed.exchange.coinbase.com',
       open(ws) {
-        ws.send(JSON.stringify({ type: 'subscribe', product_ids: ['BTC-USD'], channels: ['matches', 'heartbeat'] }));
+        ws.send(JSON.stringify({ type: 'subscribe', product_ids: [coin.coinbase], channels: ['matches', 'heartbeat'] }));
       },
       message(m, v, epoch) {
-        if (m.type === 'match' || m.type === 'last_match') {
+        if (FC.isCoinbaseTradeFor(m, coin.coinbase)) {
           live(v, FC.normalizeCoinbaseMatch(m));
           startSync('coinbase', epoch);
         } else if (m.type === 'subscriptions') {
@@ -151,11 +167,11 @@
     bitstamp: {
       url: 'wss://ws.bitstamp.net',
       open(ws, v, epoch) {
-        ws.send(JSON.stringify({ event: 'bts:subscribe', data: { channel: 'live_trades_btcusd' } }));
+        ws.send(JSON.stringify({ event: 'bts:subscribe', data: { channel: 'live_trades_' + coin.bitstamp } }));
         startSync('bitstamp', epoch);
       },
       message(m, v) {
-        if (m.event === 'trade') live(v, FC.normalizeBitstampLive(m.data));
+        if (FC.isBitstampTradeFor(m, coin.bitstamp)) live(v, FC.normalizeBitstampLive(m.data));
         else if (m.event === 'bts:request_reconnect') connect('bitstamp');
       },
       sync: syncBitstamp,
@@ -240,19 +256,19 @@
     const d = new Date(ms);
     return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + (withSec ? ':' + pad2(d.getSeconds()) : '');
   }
-  function fmtBtc(v) {
+  function fmtAmount(v) {
     const a = Math.abs(v);
     const d = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 10 ? 2 : 3;
     return a.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   // Sign taken from the rounded figure, so a net of 0.0002 reads "0.000", not "+0.000".
   function signOf(v) {
-    const txt = fmtBtc(v);
+    const txt = fmtAmount(v);
     return /[1-9]/.test(txt) ? Math.sign(v) : 0;
   }
-  function fmtSignedBtc(v) {
+  function fmtSignedAmount(v) {
     const s = signOf(v);
-    return (s > 0 ? '+' : s < 0 ? MINUS : '') + fmtBtc(v);
+    return (s > 0 ? '+' : s < 0 ? MINUS : '') + fmtAmount(v);
   }
   function fmtUsd(v) {
     const a = Math.abs(v);
@@ -262,7 +278,11 @@
     if (a >= 1e3) return '$' + (a / 1e3).toFixed(1) + 'K';
     return '$' + Math.round(a);
   }
-  const fmtPriceBare = (p) => p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Coins worth less than a dollar need more decimals to show a move at all.
+  function fmtPriceBare(p) {
+    const d = p >= 1 ? 2 : p >= 0.1 ? 4 : 5;
+    return p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
   const fmtPrice = (p) => '$' + fmtPriceBare(p);
   function fmtSize(s) {
     if (s >= 100) return s.toFixed(2);
@@ -343,7 +363,7 @@
     } else {
       const sign = signOf(sum.net);
       setArrow(el.heroArrow, sign);
-      setText(el.heroValue, fmtSignedBtc(sum.net));
+      setText(el.heroValue, fmtSignedAmount(sum.net));
       setText(el.heroSub, sign > 0 ? 'More bought than sold, by about ' + fmtUsd(sum.netUsd)
         : sign < 0 ? 'More sold than bought, by about ' + fmtUsd(sum.netUsd)
         : 'Buying and selling are level.');
@@ -359,8 +379,8 @@
     }
     el.split.setAttribute('aria-label', buyPct == null ? 'No trades yet' : 'Bought ' + buyPct + '%, sold ' + (100 - buyPct) + '%');
 
-    setText(el.buyVol, fmtBtc(sum.buy) + ' BTC');
-    setText(el.sellVol, fmtBtc(sum.sell) + ' BTC');
+    setText(el.buyVol, fmtAmount(sum.buy) + ' ' + coin.id);
+    setText(el.sellVol, fmtAmount(sum.sell) + ' ' + coin.id);
     setText(el.buyCount, fmtCount(sum.nBuy, 'trade'));
     setText(el.sellCount, fmtCount(sum.nSell, 'trade'));
   }
@@ -467,12 +487,12 @@
     });
     let s = '';
     if (pts.length) {
-      if (hi === lo) { lo -= 1; hi += 1; }
+      if (hi === lo) { const room = Math.abs(hi) * 0.01 || 1; lo -= room; hi += room; }
       const padV = (hi - lo) * 0.08;
       lo -= padV; hi += padV;
       const y = (v) => f.y1 - ((v - lo) / (hi - lo)) * (f.y1 - f.y0);
       const step = niceCeil((hi - lo) / 3);
-      const digits = step < 1 ? 2 : 0;
+      const digits = step >= 1 ? 0 : Math.max(2, Math.ceil(-Math.log10(step) - 1e-9));
       for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) {
         s += hline(f, y(v), 'grid') + ytick(f, y(v), v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
       }
@@ -504,10 +524,10 @@
     const withSec = w.sec < 3600;
     setText(el.readoutTime, clock(c.t0, withSec) + ' – ' + clock(c.t1, withSec) + (i === last ? ' · latest, still filling' : ''));
     el.latestBtn.hidden = !(ui.sel && ui.sel.pinned);
-    setText(el.roBuy, fmtBtc(c.buy));
-    setText(el.roSell, fmtBtc(c.sell));
-    setText(el.roNet, fmtSignedBtc(c.net));
-    setText(el.roCum, fmtSignedBtc(c.cum));
+    setText(el.roBuy, fmtAmount(c.buy));
+    setText(el.roSell, fmtAmount(c.sell));
+    setText(el.roNet, fmtSignedAmount(c.net));
+    setText(el.roCum, fmtSignedAmount(c.cum));
     setText(el.roPrice, c.price == null ? '—' : fmtPrice(c.price));
   }
 
@@ -517,8 +537,8 @@
     let h = '';
     for (let i = cols.length - 1; i >= 0; i--) {
       const c = cols[i];
-      h += '<tr><td>' + clock(c.t0, withSec) + '</td><td>' + fmtBtc(c.buy) + '</td><td>' + fmtBtc(c.sell) + '</td><td>' +
-        fmtSignedBtc(c.net) + '</td><td>' + fmtSignedBtc(c.cum) + '</td><td>' + (c.price == null ? '—' : fmtPrice(c.price)) + '</td></tr>';
+      h += '<tr><td>' + clock(c.t0, withSec) + '</td><td>' + fmtAmount(c.buy) + '</td><td>' + fmtAmount(c.sell) + '</td><td>' +
+        fmtSignedAmount(c.net) + '</td><td>' + fmtSignedAmount(c.cum) + '</td><td>' + (c.price == null ? '—' : fmtPrice(c.price)) + '</td></tr>';
     }
     el.tableBody.innerHTML = h;
   }
@@ -531,7 +551,7 @@
       sel = cols.findIndex((c) => c.t0 === ui.sel.t0);
       if (sel < 0) { sel = null; ui.sel = null; } // the column being read has scrolled out of the window
     }
-    setText(el.barsTitle, 'Net flow every ' + w.col + ' (BTC)');
+    setText(el.barsTitle, 'Net flow every ' + w.col + ' (' + coin.id + ')');
     drawBars(cols, sel);
     drawCum(cols, sel);
     drawPrice(cols, sel, w);
@@ -584,7 +604,7 @@
       const head = document.createElement('div');
       head.className = 'tape-row head';
       head.setAttribute('role', 'row');
-      head.append(cell('t', 'Time', 'columnheader'), cell('side', 'Side', 'columnheader'), cell('num', 'Size (BTC)', 'columnheader'),
+      head.append(cell('t', 'Time', 'columnheader'), cell('side', 'Side', 'columnheader'), cell('num', 'Size (' + coin.id + ')', 'columnheader'),
         cell('num', 'Price (USD)', 'columnheader'), cell('venue', '', 'columnheader'));
       frag.append(head);
       for (const p of rows) frag.append(tapeRow(p));
@@ -633,6 +653,20 @@
       container.append(b);
     });
   }
+  // The coin picker. Another coin means new feeds and an empty hour, so the page starts over.
+  COINS.forEach((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = c.id;
+    b.title = c.name;
+    b.setAttribute('aria-pressed', String(c.id === coin.id));
+    b.addEventListener('click', () => {
+      if (c.id === coin.id) return;
+      saveUi(c.id);
+      location.reload();
+    });
+    el.coinSeg.append(b);
+  });
   buildSeg(el.windowSeg, WINDOWS, () => ui.win, (i) => { ui.win = i; });
   buildSeg(el.sizeSeg, SIZES, () => ui.size, (i) => { ui.size = i; });
 

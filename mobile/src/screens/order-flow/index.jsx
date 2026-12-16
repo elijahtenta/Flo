@@ -6,7 +6,7 @@ import { Backdrop } from '@/components/backdrop';
 import { Card } from '@/components/card';
 import { Num } from '@/components/num';
 import { Segmented } from '@/components/segmented';
-import { SIZES, WINDOWS } from '@/flow/view-model';
+import { COINS, WINDOWS, sizesFor } from '@/flow/view-model';
 import { useOrderFlow } from '@/hooks/use-order-flow';
 import { tabular, useTheme } from '@/theme';
 import { loadSettings, saveSettings } from '@/utils/settings';
@@ -15,14 +15,20 @@ import { ChartsCard } from './charts-card';
 import { NetFlowCard } from './net-flow-card';
 import { TradesCard } from './trades-card';
 
+const COIN_OPTIONS = COINS.map((c) => ({ label: c.id }));
+
 export function OrderFlow() {
   const t = useTheme();
-  const [settings, setSettings] = useState(() => loadSettings({ win: 2, size: 0 }));
+  const [settings, setSettings] = useState(() => loadSettings({ coin: 'BTC', win: 2, size: 0 }));
+  // Bitcoin unless another coin was chosen; an unknown saved choice also falls back to it.
+  const coinIndex = Math.max(0, COINS.findIndex((c) => c.id === settings.coin));
+  const coin = COINS[coinIndex];
+  const SIZES = sizesFor(coin);
   const winIndex = WINDOWS[settings.win] ? settings.win : 2;
   const sizeIndex = SIZES[settings.size] ? settings.size : 0;
   const win = WINDOWS[winIndex];
   const size = SIZES[sizeIndex];
-  const view = useOrderFlow(winIndex, sizeIndex);
+  const view = useOrderFlow(coinIndex, winIndex, sizeIndex);
 
   const update = (patch) => {
     const next = { ...settings, ...patch };
@@ -37,7 +43,8 @@ export function OrderFlow() {
       <Backdrop />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
         <View style={styles.inner}>
-          <Text accessibilityRole="header" style={[styles.heading, { color: t.text }]}>BTC order flow</Text>
+          <Text accessibilityRole="header" style={[styles.heading, { color: t.text }]}>Flo</Text>
+          <Text style={[styles.tagline, { color: t.text2 }]}>{coin.name} order flow</Text>
 
           <Card>
             <View style={styles.priceHead}>
@@ -59,26 +66,28 @@ export function OrderFlow() {
             <Text style={[styles.statusText, tabular, { color: t.text2 }]}>{view.status.text}</Text>
           </View>
 
-          {/* Both choices sit above everything they apply to. */}
+          {/* The choices sit above everything they apply to. */}
+          <Text style={[styles.fieldLabel, { color: t.text2 }]}>Coin</Text>
+          <Segmented label="Coin" options={COIN_OPTIONS} index={coinIndex} onChange={(i) => update({ coin: COINS[i].id })} />
           <Text style={[styles.fieldLabel, { color: t.text2 }]}>Window</Text>
           <Segmented label="Time window" options={WINDOWS} index={winIndex} onChange={(i) => update({ win: i })} />
-          <Text style={[styles.fieldLabel, { color: t.text2 }]}>Trade size (BTC)</Text>
-          <Segmented label="Smallest trade to count, in BTC" options={SIZES} index={sizeIndex} onChange={(i) => update({ size: i })} />
+          <Text style={[styles.fieldLabel, { color: t.text2 }]}>Trade size ({coin.id})</Text>
+          <Segmented label={'Smallest trade to count, in ' + coin.id} options={SIZES} index={sizeIndex} onChange={(i) => update({ size: i })} />
 
           {view.note ? <Text style={[styles.note, { color: t.text2 }]}>{view.note}</Text> : null}
 
-          <NetFlowCard net={view.net} sum={view.sum} />
-          <ChartsCard cols={view.cols} win={win} resetKey={winIndex + '-' + sizeIndex} />
-          <TradesCard tape={view.tape} filtered={!!size.long} />
+          <NetFlowCard net={view.net} sum={view.sum} unit={coin.id} />
+          <ChartsCard cols={view.cols} win={win} unit={coin.id} resetKey={coin.id + '-' + winIndex + '-' + sizeIndex} />
+          <TradesCard tape={view.tape} filtered={!!size.long} unit={coin.id} />
 
           <Text style={[styles.foot, { color: t.text2 }]}>
-            Trades come from the public BTC-USD feeds of Coinbase (CB) and Bitstamp (BS). Robinhood does not publish
+            Trades come from the public {coin.id}-USD feeds of Coinbase (CB) and Bitstamp (BS). Robinhood does not publish
             its own trades; Bitstamp is owned by Robinhood. An exchange is counted only once its trades for the whole
             window are loaded, and the line under the price names the ones counted.
           </Text>
           <Text style={[styles.foot, { color: t.text2 }]}>
             A buy is an order that took the price on offer; a sell is one that took the bid. The pieces of one order
-            are shown as one trade. Net flow is BTC bought minus BTC sold.
+            are shown as one trade. Net flow is {coin.id} bought minus {coin.id} sold.
           </Text>
         </View>
       </ScrollView>
@@ -90,7 +99,8 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 32 },
   inner: { width: '100%', maxWidth: 560, alignSelf: 'center' },
-  heading: { fontSize: 32, fontWeight: '700', letterSpacing: 0.2, marginBottom: 14 },
+  heading: { fontSize: 32, fontWeight: '700', letterSpacing: 0.2 },
+  tagline: { fontSize: 15, marginTop: 2, marginBottom: 14 },
   priceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 10 },
   priceTitle: { fontSize: 13, fontWeight: '500' },
   change: { flexDirection: 'row', alignItems: 'center', gap: 5 },

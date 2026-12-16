@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>BTC order flow</title>
-<meta name="description" content="Live bitcoin buying and selling: net flow, buy and sell volume, and the latest trades from public exchange feeds.">
+<title>Flo</title>
+<meta name="description" content="Flo: live crypto buying and selling: net flow, buy and sell volume, and the latest trades from public exchange feeds.">
 <meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="BTC flow">
+<meta name="apple-mobile-web-app-title" content="Flo">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -88,6 +88,7 @@
   .filters { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 14px 0 0; }
   .filter { display: flex; align-items: center; gap: 8px; }
   .filter-label { font-size: 13px; color: var(--text-2); }
+  .tagline { font-size: 14px; font-weight: 400; color: var(--text-2); margin-left: 6px; }
   .seg { display: inline-flex; background: var(--wash); border-radius: 10px; padding: 2px; }
   .seg button {
     appearance: none; border: 0; background: transparent; color: var(--text-2);
@@ -172,7 +173,7 @@
 
   <header>
     <div class="top-row">
-      <h1>BTC order flow</h1>
+      <h1>Flo <span class="tagline"><span data-coin-name>Bitcoin</span> order flow</span></h1>
       <div class="status" id="status" role="status" data-state="connecting">
         <span class="status-dot" aria-hidden="true"></span><span id="statusText">Connecting…</span>
       </div>
@@ -184,12 +185,16 @@
   </header>
 
   <section class="filters" aria-label="Filters">
+    <div class="filter" role="group" aria-label="Coin">
+      <span class="filter-label">Coin</span>
+      <div class="seg" id="coinSeg"></div>
+    </div>
     <div class="filter" role="group" aria-label="Time window">
       <span class="filter-label">Window</span>
       <div class="seg" id="windowSeg"></div>
     </div>
-    <div class="filter" role="group" aria-label="Smallest trade to count, in BTC">
-      <span class="filter-label">Trade size (BTC)</span>
+    <div class="filter" role="group" id="sizeFilter" aria-label="Smallest trade to count, in BTC">
+      <span class="filter-label">Trade size (<span data-coin>BTC</span>)</span>
       <div class="seg" id="sizeSeg"></div>
     </div>
   </section>
@@ -200,7 +205,7 @@
     <div class="hero-row">
       <span class="arrow flat" id="heroArrow" aria-hidden="true"></span>
       <span class="hero" id="heroValue">—</span>
-      <span class="hero-unit">BTC</span>
+      <span class="hero-unit" data-coin>BTC</span>
     </div>
     <p class="hero-sub" id="heroSub">Waiting for trades…</p>
     <div class="split empty" id="split" role="img" aria-label="No trades yet">
@@ -232,7 +237,7 @@
          aria-label="Three charts on one time axis. Drag across them, or use the left and right arrow keys, to read one time slice.">
       <h2 id="barsTitle">Net flow per slice (BTC)</h2>
       <svg id="barsSvg" role="img" aria-labelledby="barsTitle"></svg>
-      <h2 id="cumTitle">Running net flow (BTC)</h2>
+      <h2 id="cumTitle">Running net flow (<span data-coin>BTC</span>)</h2>
       <svg id="cumSvg" role="img" aria-labelledby="cumTitle"></svg>
       <h2 id="priceTitle">Price (USD)</h2>
       <svg id="priceSvg" role="img" aria-labelledby="priceTitle"></svg>
@@ -256,8 +261,8 @@
   </section>
 
   <footer class="foot">
-    <p>Trades come from the public BTC-USD feeds of Coinbase (CB) and Bitstamp (BS). Robinhood does not publish its own trades; Bitstamp is owned by Robinhood. An exchange is counted only once its trades for the whole window are loaded, and the top of the page names the ones counted.</p>
-    <p>A buy is an order that took the price on offer; a sell is one that took the bid. The pieces of one order are shown as one trade. Net flow is BTC bought minus BTC sold.</p>
+    <p>Trades come from the public <span data-coin>BTC</span>-USD feeds of Coinbase (CB) and Bitstamp (BS). Robinhood does not publish its own trades; Bitstamp is owned by Robinhood. An exchange is counted only once its trades for the whole window are loaded, and the top of the page names the ones counted.</p>
+    <p>A buy is an order that took the price on offer; a sell is one that took the bid. The pieces of one order are shown as one trade. Net flow is <span data-coin>BTC</span> bought minus <span data-coin>BTC</span> sold.</p>
   </footer>
 
 </main>

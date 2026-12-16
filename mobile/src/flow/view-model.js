@@ -1,7 +1,7 @@
 // Turns the trades held for each exchange into exactly what the screen prints:
 // the status line, the headline, the chart columns and the trade list.
 
-import { clock, fmtSignedBtc, fmtCount, fmtPrice, fmtUsd, signOf } from '../utils/format.js';
+import { clock, fmtSignedAmount, fmtCount, fmtPrice, fmtStep, fmtUsd, signOf } from '../utils/format.js';
 import FC from './flow-core.js';
 
 export const N_COLS = 30;   // columns per chart, whatever the window
@@ -13,12 +13,16 @@ export const WINDOWS = [
   { label: '15m', long: '15 min', sec: 900, col: '30 sec' },
   { label: '1h', long: '1 hour', sec: 3600, col: '2 min' },
 ];
-export const SIZES = [
-  { cls: 0, label: 'All', long: '' },
-  { cls: 1, label: '0.01+', long: 'trades of 0.01 BTC and up' },
-  { cls: 2, label: '0.1+', long: 'trades of 0.1 BTC and up' },
-  { cls: 3, label: '1+', long: 'trades of 1 BTC and up' },
-];
+export const COINS = FC.COINS;
+
+// The trade size choices for a coin: everything, then each of that coin's own steps and up.
+export function sizesFor(coin) {
+  return [{ cls: 0, label: 'All', long: '' }].concat(
+    coin.edges.map((edge, i) => ({ cls: i + 1, label: fmtStep(edge) + '+', long: 'trades of ' + edge.toLocaleString('en-US') + ' ' + coin.id + ' and up' })),
+  );
+}
+// Bitcoin's, for callers that do not name a coin.
+export const SIZES = sizesFor(COINS[0]);
 
 const MINUS = '−';
 
@@ -61,7 +65,7 @@ export function priceView(sum, win) {
   return { text: fmtPrice(sum.lastPrice), sign, change: (sign > 0 ? '+' : sign < 0 ? MINUS : '') + txt + '% in ' + win.long };
 }
 
-// The headline: BTC bought minus BTC sold over the window, and how the volume splits.
+// The headline: coin bought minus coin sold over the window, and how the volume splits.
 export function netFlowView(sum, win, size) {
   const title = 'Net flow · last ' + win.long + (size.long ? ' · ' + size.long : '');
   if (!(sum.buy + sum.sell > 0)) {
@@ -73,7 +77,7 @@ export function netFlowView(sum, win, size) {
   const label = (pct) => (pct >= 15 ? pct + '%' : '');
   return {
     title, sign,
-    value: fmtSignedBtc(sum.net),
+    value: fmtSignedAmount(sum.net),
     sub: sign > 0 ? 'More bought than sold, by about ' + fmtUsd(sum.netUsd)
       : sign < 0 ? 'More sold than bought, by about ' + fmtUsd(sum.netUsd)
       : 'Buying and selling are level.',
@@ -90,7 +94,7 @@ export function tapeSubtitle(shown, total) {
 
 // venues: listed in the order price is taken from; each has
 // { key, name, state, downSince, syncing, coverFrom, syncReached, store }.
-export function buildView(venues, nowMs, win, size) {
+export function buildView(venues, nowMs, win, size, coin = COINS[0]) {
   const series = venues.map((v) => v.store.series(nowMs, win.sec, N_COLS, size.cls));
   const choice = FC.chooseVenues(venues, series[0][0].t0, nowMs);
   const used = venues.filter((v, i) => choice.rows[i].use);
@@ -98,6 +102,7 @@ export function buildView(venues, nowMs, win, size) {
   const sum = FC.summarize(cols);
   const rows = FC.mergeTapes(used.map((v) => v.store.tape(sum.from, size.cls, TAPE_ROWS)), TAPE_ROWS);
   return {
+    coin: coin.id,
     status: statusLine(choice, venues),
     note: noteLine(choice, venues),
     price: priceView(sum, win),

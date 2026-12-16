@@ -1,4 +1,4 @@
-// Keeps the last hour of trades from each exchange in memory: connects to the public live
+// Keeps the last hour of one coin's trades from each exchange in memory: connects to the public live
 // feeds, downloads the history a new connection is missing, and reconnects when a feed goes
 // quiet. No account, key or server is involved. All arithmetic lives in flow-core.js.
 
@@ -18,14 +18,16 @@ async function fetchJson(url) {
   }
 }
 
-export function createEngine() {
+// One engine follows one coin. To show another coin, stop this engine and make a new one, so
+// nothing held for one coin can be counted for another.
+export function createEngine(coin = FC.COINS[0]) {
   let dirty = true;
   let timer = null;
   let lastPrune = 0, lastBeat = 0;
 
   // Each exchange keeps its own trades, so one can be left out of a window it does not fully cover.
   function makeVenue(key, name, staleMs) {
-    const store = new FC.FlowStore();
+    const store = new FC.FlowStore({ edges: coin.edges });
     store.prune(Date.now());
     return {
       key, name, staleMs, store,
@@ -62,10 +64,10 @@ export function createEngine() {
     coinbase: {
       url: 'wss://ws-feed.exchange.coinbase.com',
       open(ws) {
-        ws.send(JSON.stringify({ type: 'subscribe', product_ids: ['BTC-USD'], channels: ['matches', 'heartbeat'] }));
+        ws.send(JSON.stringify({ type: 'subscribe', product_ids: [coin.coinbase], channels: ['matches', 'heartbeat'] }));
       },
       message(m, v, epoch) {
-        if (m.type === 'match' || m.type === 'last_match') {
+        if (FC.isCoinbaseTradeFor(m, coin.coinbase)) {
           live(v, FC.normalizeCoinbaseMatch(m));
           startSync(v, epoch);
         } else if (m.type === 'subscriptions') {
@@ -76,6 +78,7 @@ export function createEngine() {
       sync(v, epoch, floorBefore) {
         return FC.downloadCoinbaseHistory({
           fetchJson, sleep,
+          product: coin.coinbase,
           firstLiveId: () => v.liveFirstId,
           floorId: floorBefore,
           horizonMs: Date.now() - HISTORY_MS,
@@ -87,17 +90,17 @@ export function createEngine() {
     bitstamp: {
       url: 'wss://ws.bitstamp.net',
       open(ws, v, epoch) {
-        ws.send(JSON.stringify({ event: 'bts:subscribe', data: { channel: 'live_trades_btcusd' } }));
+        ws.send(JSON.stringify({ event: 'bts:subscribe', data: { channel: 'live_trades_' + coin.bitstamp } }));
         startSync(v, epoch);
       },
       message(m, v) {
-        if (m.event === 'trade') live(v, FC.normalizeBitstampLive(m.data));
+        if (FC.isBitstampTradeFor(m, coin.bitstamp)) live(v, FC.normalizeBitstampLive(m.data));
         else if (m.event === 'bts:request_reconnect') connect(v);
       },
       // Bitstamp hands over the whole last hour in one reply (when its bot filter lets the request through).
       async sync(v, epoch, floorBefore) {
         const startedAt = Date.now();
-        const rows = await fetchJson('https://www.bitstamp.net/api/v2/transactions/btcusd/?time=hour');
+        const rows = await fetchJson(FC.bitstampHistoryUrl(coin.bitstamp));
         if (epoch !== v.epoch) throw new Error('superseded');
         if (!Array.isArray(rows)) throw new Error('unexpected reply');
         const trades = rows.map(FC.normalizeBitstampRest).sort((a, b) => b.id - a.id);
@@ -201,6 +204,7 @@ export function createEngine() {
   }
 
   return {
+    coin,
     venues,
     start() {
       if (timer) return;

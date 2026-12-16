@@ -8,8 +8,9 @@ import { clock, fmtPriceBare, fmtSize } from '@/utils/format';
 const VENUE_CODE = { coinbase: 'CB', bitstamp: 'BS' };
 const VENUE_NAME = { coinbase: 'Coinbase', bitstamp: 'Bitstamp' };
 
-// The latest trades in the window, newest first. A trade of 1 BTC or more has a tinted row.
-export function TradesCard({ tape, filtered }) {
+// The latest trades in the window, newest first. A trade in the coin's largest size class
+// (1 BTC or more, for Bitcoin) has a tinted row. `unit` is the coin's symbol.
+export function TradesCard({ tape, filtered, unit }) {
   const t = useTheme();
   return (
     <Card style={styles.card}>
@@ -21,7 +22,7 @@ export function TradesCard({ tape, filtered }) {
           <View style={[styles.row, styles.head]}>
             <Text style={[styles.time, styles.headText, { color: t.text2 }]}>Time</Text>
             <Text style={[styles.side, styles.headText, { color: t.text2 }]}>Side</Text>
-            <Text style={[styles.size, styles.headText, { color: t.text2 }]}>Size (BTC)</Text>
+            <Text style={[styles.size, styles.headText, { color: t.text2 }]}>Size ({unit})</Text>
             <Text style={[styles.price, styles.headText, { color: t.text2 }]}>Price (USD)</Text>
             <View style={styles.venue} />
           </View>
@@ -34,7 +35,7 @@ export function TradesCard({ tape, filtered }) {
                 style={[styles.row, { borderTopColor: t.grid }, big ? { backgroundColor: t.wash } : null]}
                 accessible
                 accessibilityLabel={
-                  clock(p.ts, true) + ', ' + side + ' ' + fmtSize(p.size) + ' BTC at ' + fmtPriceBare(p.price) + ', ' + VENUE_NAME[p.venue]
+                  clock(p.ts, true) + ', ' + side + ' ' + fmtSize(p.size) + ' ' + unit + ' at ' + fmtPriceBare(p.price) + ', ' + VENUE_NAME[p.venue]
                 }>
                 <Text style={[styles.time, styles.cell, tabular, { color: t.text2 }]}>{clock(p.ts, true)}</Text>
                 <View style={[styles.side, styles.sideCell]}>

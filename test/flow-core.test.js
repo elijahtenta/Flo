@@ -16,6 +16,12 @@ const {
   chooseVenues,
   downloadCoinbaseHistory,
   summarize,
+  COINS,
+  coinById,
+  isCoinbaseTradeFor,
+  isBitstampTradeFor,
+  coinbaseTradesUrl,
+  bitstampHistoryUrl,
 } = require('../flow-core.js');
 
 // 2027-01-15T08:00:00Z. Divisible by every bucket size the app uses (2, 10, 30, 120 s).
@@ -517,4 +523,121 @@ test('with no live trade to compare against, the first page is taken as it comes
 test('a download belonging to an old connection stops as soon as it notices', async () => {
   const net = fakeNet(() => histPage(104, 103));
   await assert.rejects(download(net, { isCurrent: () => false }), /superseded/);
+});
+
+// ---------- more than one coin ----------
+
+test('the coin list starts with Bitcoin, and every coin names its market on both exchanges', () => {
+  assert.equal(COINS[0].id, 'BTC');
+  assert.deepEqual(COINS.map((c) => c.id), ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE']);
+  for (const c of COINS) {
+    assert.equal(c.coinbase, c.id + '-USD');
+    assert.equal(c.bitstamp, c.id.toLowerCase() + 'usd');
+    assert.equal(c.edges.length, 3);
+    assert.ok(c.edges[0] > 0 && c.edges[0] < c.edges[1] && c.edges[1] < c.edges[2], c.id + ' steps go up');
+  }
+});
+
+test('an unknown or missing coin choice falls back to Bitcoin', () => {
+  assert.equal(coinById('ETH').coinbase, 'ETH-USD');
+  assert.equal(coinById('nope').id, 'BTC');
+  assert.equal(coinById(undefined).id, 'BTC');
+});
+
+test('a Coinbase match for another market is read the same way as a Bitcoin one', () => {
+  const eth = normalizeCoinbaseMatch({
+    type: 'match', trade_id: 863878050, side: 'buy', size: '0.00333005', price: '1364.51000000',
+    product_id: 'ETH-USD', time: '2026-12-16T14:17:40.400792Z',
+  });
+  assert.deepEqual(
+    { venue: eth.venue, id: eth.id, side: eth.side, size: eth.size, price: eth.price, ts: eth.ts },
+    { venue: 'coinbase', id: 863878050, side: 'sell', size: 0.00333005, price: 1364.51, ts: Date.UTC(2026, 11, 16, 14, 17, 40, 400) },
+  );
+  const doge = normalizeCoinbaseRest({ trade_id: 9, side: 'sell', size: '125000.5', price: '0.04364', time: '2026-12-16T14:17:41.000000Z' });
+  assert.equal(doge.side, 'buy');
+  assert.equal(doge.size, 125000.5);
+  assert.equal(doge.price, 0.04364);
+});
+
+test('a Bitstamp trade for another market is read the same way as a Bitcoin one', () => {
+  const live = normalizeBitstampLive({
+    id: 401, type: 1, amount: 12.5, amount_str: '12.50000000', price: 54.93, price_str: '54.93',
+    microtimestamp: '1797430660400000', buy_order_id: 11, sell_order_id: 12,
+  });
+  assert.deepEqual(
+    { venue: live.venue, id: live.id, side: live.side, size: live.size, price: live.price, ts: live.ts, key: live.key },
+    { venue: 'bitstamp', id: 401, side: 'sell', size: 12.5, price: 54.93, ts: 1797430660400, key: 'o12' },
+  );
+  const rest = normalizeBitstampRest({ tid: '402', date: '1797430661', type: '0', amount: '2500.0', price: '0.7297' });
+  assert.deepEqual({ side: rest.side, size: rest.size, price: rest.price, ts: rest.ts }, { side: 'buy', size: 2500, price: 0.7297, ts: 1797430661000 });
+});
+
+test('each coin has its own trade size steps', () => {
+  const eth = coinById('ETH').edges, doge = coinById('DOGE').edges;
+  assert.deepEqual([0.29, 0.3, 2.9, 3, 29, 30].map((s) => sizeClass(s, eth)), [0, 1, 1, 2, 2, 3]);
+  assert.deepEqual([9999, 10000, 99999, 100000, 999999, 1000000].map((s) => sizeClass(s, doge)), [0, 1, 1, 2, 2, 3]);
+  // Bitcoin's steps are unchanged, and are what is used when no coin is named.
+  assert.deepEqual([0.009, 0.01, 0.1, 1].map((s) => sizeClass(s)), [0, 1, 2, 3]);
+  assert.deepEqual(coinById('BTC').edges, [0.01, 0.1, 1]);
+});
+
+test('a store built for a coin sorts trades by that coin\'s steps', () => {
+  const eth = new FlowStore({ edges: coinById('ETH').edges });
+  const btc = new FlowStore();
+  for (const s of [eth, btc]) s.addPrint(print({ ts: T0 + 1000, side: 'buy', size: 5 }));
+  // Five ETH is a middling trade (3 to 30); five BTC is in the largest class (1 and up).
+  closeTo(eth.series(NOW, 60, 6, 2)[3].buy, 5, 'ETH store, class 2 and up');
+  closeTo(eth.series(NOW, 60, 6, 3)[3].buy, 0, 'ETH store, largest class only');
+  closeTo(btc.series(NOW, 60, 6, 3)[3].buy, 5, 'BTC store, largest class only');
+  assert.equal(eth.tape(T0, 0, 10)[0].cls, 2);
+  assert.equal(btc.tape(T0, 0, 10)[0].cls, 3);
+});
+
+test('a live message counts only for the market its connection follows', () => {
+  const ethMatch = { type: 'match', trade_id: 1, side: 'buy', size: '1', price: '1364', product_id: 'ETH-USD', time: '2026-12-16T14:17:40.000000Z' };
+  assert.equal(isCoinbaseTradeFor(ethMatch, 'ETH-USD'), true);
+  assert.equal(isCoinbaseTradeFor(Object.assign({}, ethMatch, { type: 'last_match' }), 'ETH-USD'), true);
+  assert.equal(isCoinbaseTradeFor(ethMatch, 'BTC-USD'), false);
+  assert.equal(isCoinbaseTradeFor({ type: 'match', trade_id: 2 }, 'BTC-USD'), false, 'no market named');
+  assert.equal(isCoinbaseTradeFor({ type: 'heartbeat', product_id: 'ETH-USD' }, 'ETH-USD'), false);
+
+  const solTrade = { event: 'trade', channel: 'live_trades_solusd', data: { id: 1, type: 0, amount: 1, price: 55, microtimestamp: '1797430660000000' } };
+  assert.equal(isBitstampTradeFor(solTrade, 'solusd'), true);
+  assert.equal(isBitstampTradeFor(solTrade, 'btcusd'), false);
+  assert.equal(isBitstampTradeFor({ event: 'bts:subscription_succeeded', channel: 'live_trades_solusd', data: {} }, 'solusd'), false);
+  assert.equal(isBitstampTradeFor({ event: 'trade', data: {} }, 'solusd'), false, 'no channel named');
+});
+
+test('switching coin never mixes one coin\'s trades into another\'s', () => {
+  // One feed that carries both markets by mistake, read by a Bitcoin screen and then an ETH one.
+  const stream = [
+    { type: 'match', trade_id: 1, side: 'sell', size: '0.5', price: '43600', product_id: 'BTC-USD', time: new Date(T0 + 1000).toISOString() },
+    { type: 'match', trade_id: 2, side: 'sell', size: '40', price: '1364', product_id: 'ETH-USD', time: new Date(T0 + 2000).toISOString() },
+    { type: 'match', trade_id: 3, side: 'buy', size: '0.2', price: '43590', product_id: 'BTC-USD', time: new Date(T0 + 3000).toISOString() },
+    { type: 'match', trade_id: 4, side: 'buy', size: '7', price: '1363', product_id: 'ETH-USD', time: new Date(T0 + 4000).toISOString() },
+  ];
+  const screen = (coin) => {
+    const store = new FlowStore({ edges: coin.edges });
+    const trades = stream.filter((m) => isCoinbaseTradeFor(m, coin.coinbase)).map(normalizeCoinbaseMatch);
+    for (const p of groupTrades(trades)) store.addPrint(p);
+    return summarize(store.series(NOW, 60, 6, 0));
+  };
+  const btc = screen(coinById('BTC')), eth = screen(coinById('ETH'));
+  closeTo(btc.buy, 0.5, 'BTC bought'); closeTo(btc.sell, 0.2, 'BTC sold');
+  closeTo(eth.buy, 40, 'ETH bought'); closeTo(eth.sell, 7, 'ETH sold');
+  assert.equal(btc.nBuy + btc.nSell, 2);
+  assert.equal(eth.nBuy + eth.nSell, 2);
+  assert.equal(btc.lastPrice, 43590);
+  assert.equal(eth.lastPrice, 1363);
+});
+
+test('history is downloaded from the chosen coin\'s market, Bitcoin\'s when none is given', async () => {
+  const sol = fakeNet((url) => (url.includes('after=') ? [] : histPage(104, 103)));
+  await download(sol, { product: 'SOL-USD' });
+  assert.ok(sol.urls.length > 0 && sol.urls.every((u) => u.startsWith('https://api.exchange.coinbase.com/products/SOL-USD/trades?limit=1000')));
+  const plain = fakeNet((url) => (url.includes('after=') ? [] : histPage(104, 103)));
+  await download(plain);
+  assert.ok(plain.urls.every((u) => u.includes('/products/BTC-USD/trades')));
+  assert.equal(coinbaseTradesUrl('XRP-USD'), 'https://api.exchange.coinbase.com/products/XRP-USD/trades?limit=1000');
+  assert.equal(bitstampHistoryUrl('dogeusd'), 'https://www.bitstamp.net/api/v2/transactions/dogeusd/?time=hour');
 });
