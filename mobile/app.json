@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "BTC order flow",
-    "slug": "btc-order-flow",
+    "name": "Flo",
+    "slug": "flo",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "btcorderflow",
+    "scheme": "flo",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true

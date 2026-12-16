@@ -5,7 +5,7 @@ import { OrderFlow } from '@/screens/order-flow';
 export default function OrderFlowScreen() {
   return (
     <>
-      <Stack.Screen options={{ title: 'BTC order flow' }} />
+      <Stack.Screen options={{ title: 'Flo' }} />
       <OrderFlow />
     </>
   );

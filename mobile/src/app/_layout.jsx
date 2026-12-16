@@ -20,7 +20,7 @@ export default function RootLayout() {
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.page } }} />
-      <Opening name="BTC order flow" logo={require('@/assets/images/icon.png')} background={c.page} color={c.text} />
+      <Opening name="Flo" logo={require('@/assets/images/icon.png')} background={c.page} color={c.text} />
     </ThemeProvider>
   );
 }

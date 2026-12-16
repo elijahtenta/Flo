@@ -1,8 +1,8 @@
 {
-  "name": "btc-order-flow",
+  "name": "flo",
   "version": "0.1.0",
   "private": true,
-  "description": "Phone-friendly live view of bitcoin buying and selling from public exchange feeds",
+  "description": "Flo: a phone-friendly live view of crypto buying and selling from public exchange feeds",
   "scripts": {
     "test": "node --test test/",
     "start": "python3 -m http.server 8765 --bind 127.0.0.1"
