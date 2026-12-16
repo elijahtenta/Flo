@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BTC order flow</title>
+<meta name="description" content="Live bitcoin buying and selling: net flow, buy and sell volume, and the latest trades from public exchange feeds.">
+<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BTC flow">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --text: #191919;
+    --text-2: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --wash: rgba(11, 11, 11, 0.05);
+    --buy: #00b894;
+    --sell: #ec4647;
+    --price: #257de0;
+    --good: #0aac23;
+    --warn: #fbb315;
+    --crit: #dc3c3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b;
+      --surface: #191919;
+      --text: #efefef;
+      --text-2: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255, 255, 255, 0.10);
+      --wash: rgba(255, 255, 255, 0.07);
+      --buy: #00a888;
+      --sell: #eb6263;
+      --price: #338ced;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .app {
+    max-width: 560px;
+    margin: 0 auto;
+    padding:
+      calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
+      calc(28px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+  }
+  h1, h2, p, ul { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  .muted { color: var(--text-2); }
+  [hidden] { display: none !important; }
+
+  /* ---- top ---- */
+  .top-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { font-size: 17px; font-weight: 600; }
+  .status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; }
+  .status[data-state="live"] .status-dot { background: var(--good); }
+  .status[data-state="offline"] .status-dot { background: var(--crit); }
+  .price-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; }
+  .price { font-size: 24px; font-weight: 600; }
+  .price-change { font-size: 13px; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; }
+
+  .arrow { display: inline-block; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; flex: none; }
+  .arrow.up { border-bottom: 8px solid var(--buy); }
+  .arrow.down { border-top: 8px solid var(--sell); }
+  .arrow.flat { width: 10px; height: 2px; border: 0; background: var(--axis); }
+
+  /* ---- filters: one row above everything they scope ---- */
+  .filters { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 14px 0 0; }
+  .filter { display: flex; align-items: center; gap: 8px; }
+  .filter-label { font-size: 13px; color: var(--text-2); }
+  .seg { display: inline-flex; background: var(--wash); border-radius: 10px; padding: 2px; }
+  .seg button {
+    appearance: none; border: 0; background: transparent; color: var(--text-2);
+    font: inherit; font-size: 13px; font-weight: 500;
+    min-width: 44px; height: 36px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+  .seg button:focus-visible, .plots:focus-visible, summary:focus-visible, .link-btn:focus-visible { outline: 2px solid var(--price); outline-offset: 2px; }
+  .note { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+
+  /* ---- cards ---- */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-top: 12px; }
+  h2 { font-size: 13px; font-weight: 500; color: var(--text-2); }
+
+  /* ---- net flow ---- */
+  .hero-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .hero-row .arrow { transform: scale(1.5); margin: 0 3px; }
+  .hero { font-size: 52px; line-height: 1.1; font-weight: 600; letter-spacing: -0.01em; }
+  .hero-unit { font-size: 17px; font-weight: 500; color: var(--text-2); align-self: flex-end; padding-bottom: 9px; }
+  .hero-sub { font-size: 14px; margin-top: 2px; }
+
+  .split { display: flex; gap: 2px; height: 28px; margin-top: 14px; border-radius: 4px; }
+  .split.empty { background: var(--wash); }
+  .split-part { display: flex; align-items: center; min-width: 0; border-radius: 4px; color: #ffffff; font-size: 13px; font-weight: 600; }
+  .split-part.buy { background: var(--buy); }
+  .split-part.sell { background: var(--sell); }
+  .split-part span { padding: 0 8px; white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; }
+  .legend li { display: flex; align-items: baseline; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; align-self: center; }
+  .swatch.buy { background: var(--buy); }
+  .swatch.sell { background: var(--sell); }
+  .legend strong { font-weight: 600; }
+
+  /* ---- charts ---- */
+  .readout { background: var(--wash); border-radius: 10px; padding: 8px 10px; }
+  .readout-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); min-height: 20px; }
+  .link-btn { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--text); text-decoration: underline; cursor: pointer; }
+  .readout-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; margin-top: 4px; }
+  .readout-item { min-width: 0; }
+  .readout-value { display: block; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .readout-label { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+  .key { width: 10px; height: 2px; border-radius: 1px; background: var(--text-2); flex: none; }
+  .key.buy { background: var(--buy); }
+  .key.sell { background: var(--sell); }
+  .key.price { background: var(--price); }
+
+  .plots { margin-top: 12px; touch-action: pan-y; border-radius: 6px; -webkit-user-select: none; user-select: none; }
+  .plots h2 { margin: 12px 0 2px; }
+  .plots h2:first-child { margin-top: 0; }
+  .plots svg { display: block; width: 100%; overflow: visible; }
+  .plots text { font: 10.5px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--text-2); font-variant-numeric: tabular-nums; }
+
+  details { margin-top: 12px; }
+  summary { font-size: 13px; color: var(--text-2); cursor: pointer; padding: 6px 0; }
+  .table-wrap { overflow-x: auto; margin-top: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 6px; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+  th { font-weight: 500; color: var(--text-2); }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+
+  /* ---- trades ---- */
+  .tape-sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .tape { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tape-row { display: grid; grid-template-columns: 62px 56px minmax(0, 1fr) 84px 26px; gap: 8px; align-items: center; min-height: 32px; border-bottom: 1px solid var(--grid); }
+  .tape-row:last-child { border-bottom: 0; }
+  .tape-row.head { min-height: 26px; font-size: 11.5px; color: var(--text-2); }
+  .tape-row .t { color: var(--text-2); }
+  .tape-row .side { display: flex; align-items: center; gap: 6px; }
+  .tape-row .num { text-align: right; white-space: nowrap; }
+  .tape-row .venue { text-align: right; color: var(--text-2); font-size: 11.5px; }
+  .tape-row.big { font-weight: 650; }
+  .tape-empty { padding: 14px 0 4px; font-size: 13px; color: var(--text-2); }
+
+  .foot { margin-top: 16px; font-size: 12px; color: var(--text-2); }
+  .foot p + p { margin-top: 6px; }
+</style>
+</head>
+<body>
+<main class="app">
+
+  <header>
+    <div class="top-row">
+      <h1>BTC order flow</h1>
+      <div class="status" id="status" role="status" data-state="connecting">
+        <span class="status-dot" aria-hidden="true"></span><span id="statusText">Connecting…</span>
+      </div>
+    </div>
+    <div class="price-row">
+      <span class="price" id="price">—</span>
+      <span class="price-change"><span class="arrow flat" id="priceArrow" aria-hidden="true"></span><span id="priceChange"></span></span>
+    </div>
+  </header>
+
+  <section class="filters" aria-label="Filters">
+    <div class="filter" role="group" aria-label="Time window">
+      <span class="filter-label">Window</span>
+      <div class="seg" id="windowSeg"></div>
+    </div>
+    <div class="filter" role="group" aria-label="Smallest trade to count, in BTC">
+      <span class="filter-label">Trade size (BTC)</span>
+      <div class="seg" id="sizeSeg"></div>
+    </div>
+  </section>
+  <p class="note" id="note" hidden></p>
+
+  <section class="card" aria-labelledby="netTitle">
+    <h2 id="netTitle">Net flow</h2>
+    <div class="hero-row">
+      <span class="arrow flat" id="heroArrow" aria-hidden="true"></span>
+      <span class="hero" id="heroValue">—</span>
+      <span class="hero-unit">BTC</span>
+    </div>
+    <p class="hero-sub" id="heroSub">Waiting for trades…</p>
+    <div class="split empty" id="split" role="img" aria-label="No trades yet">
+      <div class="split-part buy" id="splitBuy" hidden><span></span></div>
+      <div class="split-part sell" id="splitSell" hidden><span></span></div>
+    </div>
+    <ul class="legend">
+      <li><span class="swatch buy" aria-hidden="true"></span><span>Bought</span><strong id="buyVol">—</strong><span class="muted" id="buyCount"></span></li>
+      <li><span class="swatch sell" aria-hidden="true"></span><span>Sold</span><strong id="sellVol">—</strong><span class="muted" id="sellCount"></span></li>
+    </ul>
+  </section>
+
+  <section class="card" aria-label="Charts">
+    <div class="readout" id="readout">
+      <div class="readout-head">
+        <span id="readoutTime">—</span>
+        <button type="button" class="link-btn" id="latestBtn" hidden>Back to latest</button>
+      </div>
+      <div class="readout-grid">
+        <div class="readout-item"><span class="readout-value" id="roBuy">—</span><span class="readout-label"><span class="key buy" aria-hidden="true"></span>Bought</span></div>
+        <div class="readout-item"><span class="readout-value" id="roSell">—</span><span class="readout-label"><span class="key sell" aria-hidden="true"></span>Sold</span></div>
+        <div class="readout-item"><span class="readout-value" id="roNet">—</span><span class="readout-label">Net</span></div>
+        <div class="readout-item"><span class="readout-value" id="roCum">—</span><span class="readout-label"><span class="key" aria-hidden="true"></span>Running net</span></div>
+        <div class="readout-item"><span class="readout-value" id="roPrice">—</span><span class="readout-label"><span class="key price" aria-hidden="true"></span>Price</span></div>
+      </div>
+    </div>
+
+    <div class="plots" id="plots" tabindex="0" role="group"
+         aria-label="Three charts on one time axis. Drag across them, or use the left and right arrow keys, to read one time slice.">
+      <h2 id="barsTitle">Net flow per slice (BTC)</h2>
+      <svg id="barsSvg" role="img" aria-labelledby="barsTitle"></svg>
+      <h2 id="cumTitle">Running net flow (BTC)</h2>
+      <svg id="cumSvg" role="img" aria-labelledby="cumTitle"></svg>
+      <h2 id="priceTitle">Price (USD)</h2>
+      <svg id="priceSvg" role="img" aria-labelledby="priceTitle"></svg>
+    </div>
+
+    <details id="tableDetails">
+      <summary>Show as table</summary>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Time</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net</th><th scope="col">Running</th><th scope="col">Price</th></tr></thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="card" aria-labelledby="tapeTitle">
+    <h2 id="tapeTitle">Trades</h2>
+    <p class="tape-sub" id="tapeSub"></p>
+    <div class="tape" id="tape"></div>
+  </section>
+
+  <footer class="foot">
+    <p>Trades come from the public BTC-USD feeds of Coinbase (CB) and Bitstamp (BS). Robinhood does not publish its own trades; Bitstamp is owned by Robinhood. An exchange is counted only once its trades for the whole window are loaded, and the top of the page names the ones counted.</p>
+    <p>A buy is an order that took the price on offer; a sell is one that took the bid. The pieces of one order are shown as one trade. Net flow is BTC bought minus BTC sold.</p>
+  </footer>
+
+</main>
+<script src="flow-core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
