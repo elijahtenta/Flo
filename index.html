@@ -88,6 +88,17 @@
   .filters { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 14px 0 0; }
   .filter { display: flex; align-items: center; gap: 8px; }
   .filter-label { font-size: 13px; color: var(--text-2); }
+  .coin-btn { font: inherit; font-size: 14px; color: var(--text); background: var(--wash); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+  .coin-btn .muted, .coin-row .muted { color: var(--text-2); font-size: 12px; }
+  #coinDialog { width: min(92vw, 440px); max-height: 80vh; padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); }
+  #coinDialog::backdrop { background: rgba(0,0,0,0.45); }
+  .coin-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .coin-head h2 { margin: 0; font-size: 18px; }
+  #coinSearch { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--wash); color: var(--text); }
+  #coinCount { font-size: 13px; color: var(--text-2); margin: 8px 0 4px; }
+  #coinList { overflow-y: auto; max-height: 52vh; }
+  .coin-row { display: grid; grid-template-columns: 72px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; font: inherit; font-size: 14px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--grid); padding: 10px 2px; cursor: pointer; }
+  .coin-row[aria-current="true"] { background: var(--wash); }
   .tagline { font-size: 14px; font-weight: 400; color: var(--text-2); margin-left: 6px; }
   .seg { display: inline-flex; background: var(--wash); border-radius: 10px; padding: 2px; }
   .seg button {
@@ -187,7 +198,7 @@
   <section class="filters" aria-label="Filters">
     <div class="filter" role="group" aria-label="Coin">
       <span class="filter-label">Coin</span>
-      <div class="seg" id="coinSeg"></div>
+      <button type="button" class="coin-btn" id="coinBtn" aria-haspopup="dialog"><strong data-coin>BTC</strong> <span data-coin-name>Bitcoin</span> <span class="muted">Change</span></button>
     </div>
     <div class="filter" role="group" aria-label="Time window">
       <span class="filter-label">Window</span>
@@ -260,8 +271,15 @@
     <div class="tape" id="tape"></div>
   </section>
 
+  <dialog id="coinDialog" aria-labelledby="coinTitle">
+    <div class="coin-head"><h2 id="coinTitle">Choose a coin</h2><button type="button" class="link-btn" id="coinClose">Close</button></div>
+    <input id="coinSearch" type="search" placeholder="Search by symbol or name" autocomplete="off" autocapitalize="none" aria-label="Search coins">
+    <p id="coinCount"></p>
+    <div id="coinList"></div>
+  </dialog>
+
   <footer class="foot">
-    <p>Trades come from the public <span data-coin>BTC</span>-USD feeds of Coinbase (CB) and Bitstamp (BS). Robinhood does not publish its own trades; Bitstamp is owned by Robinhood. An exchange is counted only once its trades for the whole window are loaded, and the top of the page names the ones counted.</p>
+    <p>Trades come from the public <span data-coin>BTC</span>-USD <span id="feedsText">feeds of Coinbase (CB) and Bitstamp (BS)</span>. Robinhood does not publish its own trades; Bitstamp is owned by Robinhood. An exchange is counted only once its trades for the whole window are loaded, and the top of the page names the ones counted.</p>
     <p>A buy is an order that took the price on offer; a sell is one that took the bid. The pieces of one order are shown as one trade. Net flow is <span data-coin>BTC</span> bought minus <span data-coin>BTC</span> sold.</p>
   </footer>
 

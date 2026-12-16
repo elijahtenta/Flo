@@ -101,10 +101,13 @@ export function buildView(venues, nowMs, win, size, coin = COINS[0]) {
   const cols = FC.mergeSeries(series.filter((s, i) => choice.rows[i].use));
   const sum = FC.summarize(cols);
   const rows = FC.mergeTapes(used.map((v) => v.store.tape(sum.from, size.cls, TAPE_ROWS)), TAPE_ROWS);
+  // A coin on one exchange only: say so, since the status line then names just that one.
+  const only = coin.bitstamp ? null : 'Bitstamp does not list ' + coin.id + ', so this is Coinbase only.';
+  const note = [noteLine(choice, venues), only].filter(Boolean).join(' ') || null;
   return {
     coin: coin.id,
     status: statusLine(choice, venues),
-    note: noteLine(choice, venues),
+    note,
     price: priceView(sum, win),
     net: netFlowView(sum, win, size),
     cols,

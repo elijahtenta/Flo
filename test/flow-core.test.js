@@ -22,6 +22,10 @@ const {
   isBitstampTradeFor,
   coinbaseTradesUrl,
   bitstampHistoryUrl,
+  buildCoins,
+  stepsForPrice,
+  searchCoins,
+  rememberCoin,
 } = require('../flow-core.js');
 
 // 2027-01-15T08:00:00Z. Divisible by every bucket size the app uses (2, 10, 30, 120 s).
@@ -640,4 +644,98 @@ test('history is downloaded from the chosen coin\'s market, Bitcoin\'s when none
   assert.ok(plain.urls.every((u) => u.includes('/products/BTC-USD/trades')));
   assert.equal(coinbaseTradesUrl('XRP-USD'), 'https://api.exchange.coinbase.com/products/XRP-USD/trades?limit=1000');
   assert.equal(bitstampHistoryUrl('dogeusd'), 'https://www.bitstamp.net/api/v2/transactions/dogeusd/?time=hour');
+});
+
+// ---------- every coin the exchanges list ----------
+
+// Trimmed copies of the two exchanges' answers (saved 2026-12-16), with the cases that matter.
+const CB_PRODUCTS = [
+  { id: 'ZRX-USD', base_currency: 'ZRX', quote_currency: 'USD', status: 'online', trading_disabled: false },
+  { id: 'SOL-USD', base_currency: 'SOL', quote_currency: 'USD', status: 'online', trading_disabled: false },
+  { id: 'BTC-USD', base_currency: 'BTC', quote_currency: 'USD', status: 'online', trading_disabled: false },
+  { id: 'BTC-EUR', base_currency: 'BTC', quote_currency: 'EUR', status: 'online', trading_disabled: false },
+  { id: 'ETH-USD', base_currency: 'ETH', quote_currency: 'USD', status: 'online', trading_disabled: false },
+  { id: 'AERO-USD', base_currency: 'AERO', quote_currency: 'USD', status: 'online', trading_disabled: false },
+  { id: 'OLD-USD', base_currency: 'OLD', quote_currency: 'USD', status: 'delisted', trading_disabled: false },
+  { id: 'HALT-USD', base_currency: 'HALT', quote_currency: 'USD', status: 'online', trading_disabled: true },
+  { id: 'SHIB-USD', base_currency: 'SHIB', quote_currency: 'USD', status: 'online', trading_disabled: false },
+];
+const CB_CURRENCIES = [
+  { id: 'BTC', name: 'Bitcoin' }, { id: 'ETH', name: 'Ethereum' }, { id: 'SOL', name: 'Solana' },
+  { id: 'AERO', name: 'Aerodrome Finance' }, { id: 'SHIB', name: 'Shiba Inu' }, { id: 'ZRX', name: '0x Protocol' },
+];
+const BS_PAIRS = [
+  { name: 'BTC/USD', url_symbol: 'btcusd', trading: 'Enabled' }, { name: 'ETH/USD', url_symbol: 'ethusd', trading: 'Enabled' },
+  { name: 'SOL/USD', url_symbol: 'solusd', trading: 'Enabled' }, { name: 'SHIB/USD', url_symbol: 'shibusd', trading: 'Disabled' },
+  { name: 'ZRX/EUR', url_symbol: 'zrxeur', trading: 'Enabled' },
+];
+
+test('the coin list is every coin Coinbase trades against the dollar, Bitcoin first, the well-known next', () => {
+  const coins = buildCoins(CB_PRODUCTS, CB_CURRENCIES, BS_PAIRS);
+  assert.deepEqual(coins.map((c) => c.id), ['BTC', 'ETH', 'SOL', 'SHIB', 'AERO', 'ZRX']);
+  assert.deepEqual(coins[0], { id: 'BTC', name: 'Bitcoin', coinbase: 'BTC-USD', bitstamp: 'btcusd', edges: [0.01, 0.1, 1] });
+  assert.equal(coins.find((c) => c.id === 'AERO').name, 'Aerodrome Finance');
+});
+
+test('a coin Bitstamp does not trade against the dollar runs on Coinbase alone', () => {
+  const coins = buildCoins(CB_PRODUCTS, CB_CURRENCIES, BS_PAIRS);
+  const by = (id) => coins.find((c) => c.id === id);
+  assert.equal(by('AERO').bitstamp, null);
+  assert.equal(by('ZRX').bitstamp, null, 'a euro market on Bitstamp does not count');
+  assert.equal(by('SHIB').bitstamp, null, 'a market Bitstamp has switched off does not count');
+  assert.equal(by('SOL').bitstamp, 'solusd');
+  assert.equal(by('AERO').edges, null, 'its size steps come from its price when it is chosen');
+});
+
+test('the list still builds when Bitstamp or the names cannot be read, and is empty without Coinbase', () => {
+  const alone = buildCoins(CB_PRODUCTS, null, null, []);
+  assert.deepEqual(alone.map((c) => c.id), ['BTC', 'ETH', 'SOL', 'SHIB', 'AERO', 'ZRX']);
+  assert.ok(alone.every((c) => c.bitstamp === null));
+  // With Bitstamp's list unreadable, what the list in use said about Bitstamp is kept.
+  const kept = buildCoins(CB_PRODUCTS, CB_CURRENCIES, null, [{ id: 'AERO', bitstamp: 'aerousd' }]);
+  assert.equal(kept.find((c) => c.id === 'AERO').bitstamp, 'aerousd');
+  assert.equal(buildCoins(CB_PRODUCTS, null, null).find((c) => c.id === 'SOL').bitstamp, 'solusd', 'the built-in five are the list in use at first');
+  assert.equal(alone.find((c) => c.id === 'AERO').name, 'AERO');
+  assert.equal(alone[0].name, 'Bitcoin');
+  assert.deepEqual(buildCoins(null, CB_CURRENCIES, BS_PAIRS), []);
+  assert.equal(coinById('nope', alone).id, 'BTC');
+  assert.equal(coinById('AERO', alone).coinbase, 'AERO-USD');
+});
+
+test('size steps worked out from price sit near $500, $5,000 and $50,000', () => {
+  // The five built-in coins get the steps they have always had, at December 2026 prices.
+  assert.deepEqual(stepsForPrice(43354), [0.01, 0.1, 1]);
+  assert.deepEqual(stepsForPrice(1346), [0.3, 3, 30]);
+  assert.deepEqual(stepsForPrice(54.3), [10, 100, 1000]);
+  assert.deepEqual(stepsForPrice(0.7297), [500, 5000, 50000]);
+  assert.deepEqual(stepsForPrice(0.04312), [10000, 100000, 1000000]);
+  // Other coins: a first step within a factor of about 1.4 of $500.
+  for (const price of [0.0000123, 0.0031, 0.12, 6.93, 41.2, 255, 3100, 98000]) {
+    const [a, b, c] = stepsForPrice(price);
+    assert.ok(a * price > 350 && a * price < 710, price + ' gives a first step worth $' + a * price);
+    closeTo(b / a, 10, 'second step'); closeTo(c / a, 100, 'third step');
+  }
+  assert.equal(stepsForPrice(0), null);
+  assert.equal(stepsForPrice(undefined), null);
+});
+
+test('searching the coins matches symbols first, then names', () => {
+  const coins = buildCoins(CB_PRODUCTS, CB_CURRENCIES, BS_PAIRS);
+  const ids = (q, recent) => searchCoins(coins, q, recent).map((c) => c.id);
+  assert.deepEqual(ids('s'), ['SOL', 'SHIB']);
+  assert.deepEqual(ids('e'), ['ETH', 'AERO']);                 // starts with it, then has it inside
+  assert.deepEqual(ids('eth'), ['ETH']);
+  assert.deepEqual(ids('  ZR '), ['ZRX']);
+  assert.deepEqual(ids('shiba'), ['SHIB']);
+  assert.deepEqual(ids('protocol'), ['ZRX']);
+  assert.deepEqual(ids('nothing-like-this'), []);
+});
+
+test('with nothing typed, the coins chosen lately come first', () => {
+  const coins = buildCoins(CB_PRODUCTS, CB_CURRENCIES, BS_PAIRS);
+  assert.deepEqual(searchCoins(coins, '', ['ZRX', 'SOL', 'GONE']).map((c) => c.id), ['ZRX', 'SOL', 'BTC', 'ETH', 'SHIB', 'AERO']);
+  assert.deepEqual(searchCoins(coins, '').map((c) => c.id), ['BTC', 'ETH', 'SOL', 'SHIB', 'AERO', 'ZRX']);
+  assert.deepEqual(rememberCoin(['BTC', 'ETH', 'SOL'], 'SOL'), ['SOL', 'BTC', 'ETH']);
+  assert.deepEqual(rememberCoin(['A', 'B', 'C', 'D', 'E'], 'F'), ['F', 'A', 'B', 'C', 'D']);
+  assert.deepEqual(rememberCoin(undefined, 'BTC'), ['BTC']);
 });

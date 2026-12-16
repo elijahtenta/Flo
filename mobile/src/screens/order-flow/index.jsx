@@ -5,8 +5,11 @@ import { Arrow } from '@/components/arrow';
 import { Backdrop } from '@/components/backdrop';
 import { Card } from '@/components/card';
 import { Num } from '@/components/num';
+import { CoinPicker } from '@/components/coin-picker';
 import { Segmented } from '@/components/segmented';
-import { COINS, WINDOWS, sizesFor } from '@/flow/view-model';
+import FC from '@/flow/flow-core';
+import { WINDOWS, sizesFor } from '@/flow/view-model';
+import { useCoins, withSteps } from '@/hooks/use-coins';
 import { useOrderFlow } from '@/hooks/use-order-flow';
 import { tabular, useTheme } from '@/theme';
 import { loadSettings, saveSettings } from '@/utils/settings';
@@ -15,25 +18,44 @@ import { ChartsCard } from './charts-card';
 import { NetFlowCard } from './net-flow-card';
 import { TradesCard } from './trades-card';
 
-const COIN_OPTIONS = COINS.map((c) => ({ label: c.id }));
-
 export function OrderFlow() {
   const t = useTheme();
-  const [settings, setSettings] = useState(() => loadSettings({ coin: 'BTC', win: 2, size: 0 }));
-  // Bitcoin unless another coin was chosen; an unknown saved choice also falls back to it.
-  const coinIndex = Math.max(0, COINS.findIndex((c) => c.id === settings.coin));
-  const coin = COINS[coinIndex];
+  const coins = useCoins();
+  const [settings, setSettings] = useState(() => {
+    const saved = loadSettings({ coin: 'BTC', win: 2, size: 0, recent: [] });
+    // The coin is kept whole, with its size steps. Bitcoin unless another was chosen; an older
+    // or damaged saved choice (just a symbol, or no steps) falls back to the built-in list.
+    const whole = saved.coin && typeof saved.coin === 'object' && Array.isArray(saved.coin.edges) && saved.coin.coinbase;
+    return { ...saved, coin: whole ? saved.coin : FC.coinById(saved.coin), recent: Array.isArray(saved.recent) ? saved.recent : [] };
+  });
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const coin = settings.coin;
   const SIZES = sizesFor(coin);
   const winIndex = WINDOWS[settings.win] ? settings.win : 2;
   const sizeIndex = SIZES[settings.size] ? settings.size : 0;
   const win = WINDOWS[winIndex];
   const size = SIZES[sizeIndex];
-  const view = useOrderFlow(coinIndex, winIndex, sizeIndex);
+  const view = useOrderFlow(coin, winIndex, sizeIndex);
 
   const update = (patch) => {
     const next = { ...settings, ...patch };
     setSettings(next);
     saveSettings(next);
+  };
+
+  // A coin from the list may still need its size steps, which come from its price.
+  const pick = async (chosen) => {
+    if (chosen.id === coin.id) return;
+    setProblem(null);
+    setOpening(true);
+    try {
+      const ready = await withSteps(chosen);
+      update({ coin: ready, recent: FC.rememberCoin(settings.recent, ready.id) });
+    } catch {
+      setProblem('Could not read the price of ' + chosen.id + ' just now, so it was not opened. Try again.');
+    }
+    setOpening(false);
   };
 
   const statusColor = view.status.state === 'live' ? t.good : view.status.state === 'offline' ? t.crit : t.warn;
@@ -68,7 +90,8 @@ export function OrderFlow() {
 
           {/* The choices sit above everything they apply to. */}
           <Text style={[styles.fieldLabel, { color: t.text2 }]}>Coin</Text>
-          <Segmented label="Coin" options={COIN_OPTIONS} index={coinIndex} onChange={(i) => update({ coin: COINS[i].id })} />
+          <CoinPicker coin={coin} coins={coins} recent={settings.recent} busy={opening} onPick={pick} />
+          {problem ? <Text style={[styles.note, { color: t.crit }]}>{problem}</Text> : null}
           <Text style={[styles.fieldLabel, { color: t.text2 }]}>Window</Text>
           <Segmented label="Time window" options={WINDOWS} index={winIndex} onChange={(i) => update({ win: i })} />
           <Text style={[styles.fieldLabel, { color: t.text2 }]}>Trade size ({coin.id})</Text>
@@ -81,7 +104,7 @@ export function OrderFlow() {
           <TradesCard tape={view.tape} filtered={!!size.long} unit={coin.id} />
 
           <Text style={[styles.foot, { color: t.text2 }]}>
-            Trades come from the public {coin.id}-USD feeds of Coinbase (CB) and Bitstamp (BS). Robinhood does not publish
+            Trades come from the public {coin.id}-USD {coin.bitstamp ? 'feeds of Coinbase (CB) and Bitstamp (BS)' : 'feed of Coinbase (CB)'}. Robinhood does not publish
             its own trades; Bitstamp is owned by Robinhood. An exchange is counted only once its trades for the whole
             window are loaded, and the line under the price names the ones counted.
           </Text>

@@ -30,8 +30,95 @@
   ];
 
   // The coin with this id, or Bitcoin when the id is unknown (an old or damaged saved choice).
-  function coinById(id) {
-    return COINS.find((c) => c.id === id) || COINS[0];
+  // The five above are the list used when the exchanges' own lists cannot be read.
+  function coinById(id, list = COINS) {
+    return list.find((c) => c.id === id) || list.find((c) => c.id === 'BTC') || COINS[0];
+  }
+
+  // ---------- every coin the exchanges list ----------
+
+  // Where the lists of markets and coin names come from. No account or key is needed.
+  const LISTS = {
+    coinbaseProducts: 'https://api.exchange.coinbase.com/products',
+    coinbaseCurrencies: 'https://api.exchange.coinbase.com/currencies',
+    bitstampPairs: 'https://www.bitstamp.net/api/v2/trading-pairs-info/',
+  };
+  function coinbaseTickerUrl(product) {
+    return 'https://api.exchange.coinbase.com/products/' + product + '/ticker';
+  }
+
+  // Shown straight after Bitcoin, in this order, when the exchange lists them.
+  const WELL_KNOWN = ['ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'LTC', 'BCH', 'DOT', 'UNI', 'SHIB', 'XLM', 'AAVE', 'NEAR', 'ATOM'];
+
+  // The coins to offer, built from the exchanges' own answers:
+  //   products    Coinbase's list of markets
+  //   currencies  Coinbase's list of coin names (may be missing: the symbol is used instead)
+  //   pairs       Bitstamp's list of markets (may be missing: coins then run on Coinbase alone)
+  // A coin is offered when Coinbase has it trading against US dollars. Bitstamp is added where
+  // it also trades the coin against dollars. Bitcoin first, the well-known next, the rest by
+  // symbol. A coin from the built-in five keeps its size steps; the others get theirs from
+  // their price when they are chosen (see stepsForPrice).
+  //   previous    the list in use until now: when Bitstamp's list cannot be read, what it
+  //               said about Bitstamp is kept
+  function buildCoins(products, currencies, pairs, previous = COINS) {
+    if (!Array.isArray(products)) return [];
+    const names = new Map();
+    if (Array.isArray(currencies)) for (const c of currencies) if (c && c.id) names.set(c.id, c.name);
+    const onBitstamp = new Set();
+    if (Array.isArray(pairs)) for (const p of pairs) if (p && p.trading === 'Enabled' && typeof p.url_symbol === 'string') onBitstamp.add(p.url_symbol);
+    const coins = new Map();
+    for (const p of products) {
+      if (!p || p.quote_currency !== 'USD' || p.status !== 'online' || p.trading_disabled) continue;
+      const id = p.base_currency;
+      const pair = id.toLowerCase() + 'usd';
+      const known = COINS.find((c) => c.id === id);
+      coins.set(id, {
+        id, name: names.get(id) || (known ? known.name : id), coinbase: p.id,
+        bitstamp: Array.isArray(pairs) ? (onBitstamp.has(pair) ? pair : null) : ((previous.find((c) => c.id === id) || {}).bitstamp || null),
+        edges: known ? known.edges : null,
+      });
+    }
+    const rank = (id) => (id === 'BTC' ? -1 : WELL_KNOWN.indexOf(id) >= 0 ? WELL_KNOWN.indexOf(id) : WELL_KNOWN.length);
+    return [...coins.values()].sort((a, b) => rank(a.id) - rank(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  // Trade size steps for a coin from its price: three steps a factor of ten apart, the first
+  // the tidy number (1, 2, 3 or 5 times a power of ten) closest to $500 worth of the coin.
+  // So they sit near $500, $5,000 and $50,000 whatever the coin is worth.
+  function stepsForPrice(price) {
+    if (!(price > 0)) return null;
+    const raw = 500 / price;
+    const power = Math.pow(10, Math.floor(Math.log10(raw)));
+    let best = power;
+    for (const m of [1, 2, 3, 5, 10]) {
+      if (Math.abs(Math.log(m * power / raw)) < Math.abs(Math.log(best / raw))) best = m * power;
+    }
+    const tidy = (v) => Number(v.toPrecision(1));
+    return [tidy(best), tidy(best * 10), tidy(best * 100)];
+  }
+
+  // The coins matching what was typed, best first: symbols that start with it, then symbols
+  // that contain it, then names that contain it. With nothing typed, the coins chosen lately
+  // come first (newest first), then the whole list in its usual order.
+  function searchCoins(coins, query, recentIds = []) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) {
+      const recent = recentIds.map((id) => coins.find((c) => c.id === id)).filter(Boolean);
+      return recent.concat(coins.filter((c) => !recentIds.includes(c.id)));
+    }
+    const starts = [], inSymbol = [], inName = [];
+    for (const c of coins) {
+      const id = c.id.toLowerCase();
+      if (id.startsWith(q)) starts.push(c);
+      else if (id.includes(q)) inSymbol.push(c);
+      else if (String(c.name || '').toLowerCase().includes(q)) inName.push(c);
+    }
+    return starts.concat(inSymbol, inName);
+  }
+
+  // The latest choice goes to the front of the remembered few.
+  function rememberCoin(recentIds, id, keep = 5) {
+    return [id].concat((recentIds || []).filter((r) => r !== id)).slice(0, keep);
   }
 
   // ---------- trade size classes ----------
@@ -428,6 +515,12 @@
   return {
     COINS,
     coinById,
+    LISTS,
+    coinbaseTickerUrl,
+    buildCoins,
+    stepsForPrice,
+    searchCoins,
+    rememberCoin,
     SIZE_EDGES,
     sizeClass,
     isCoinbaseTradeFor,

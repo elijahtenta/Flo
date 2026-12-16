@@ -90,3 +90,10 @@ test('prices under a dollar show enough decimals to see a move', () => {
 test('trade size steps are written short', () => {
   assert.deepEqual([0.01, 0.3, 30, 500, 5000, 50000, 100000, 1000000].map(fmtStep), ['0.01', '0.3', '30', '500', '5K', '50K', '100K', '1M']);
 });
+
+test('prices below a cent keep three figures, and very large size steps are written short', () => {
+  assert.equal(fmtPriceBare(0.0000123), '0.0000123');
+  assert.equal(fmtPriceBare(0.00312), '0.00312');
+  assert.equal(fmtStep(50000000), '50M');
+  assert.equal(fmtStep(5000000000), '5B');
+});

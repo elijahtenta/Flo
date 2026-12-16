@@ -25,12 +25,15 @@
   try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch (e) { /* private mode: carry on with the defaults */ }
 
   // The page follows one coin: Bitcoin unless another was chosen. Choosing another reloads the
-  // page, so nothing held for one coin can be counted for the next.
-  const COINS = FC.COINS;
-  const coin = FC.coinById(saved.coin);
+  // page, so nothing held for one coin can be counted for the next. The chosen coin is kept
+  // whole, with its size steps; an older saved choice (just a symbol) falls back to the built-in list.
+  const wholeCoin = saved.coin && typeof saved.coin === 'object' && Array.isArray(saved.coin.edges) && saved.coin.coinbase;
+  const coin = wholeCoin ? saved.coin : FC.coinById(saved.coin);
+  const recent = Array.isArray(saved.recent) ? saved.recent : [];
 
   // A trade size step as a short label: 0.01, 500, 5K, 1M.
   function fmtStep(v) {
+    if (v >= 1e9) return +(v / 1e9).toPrecision(3) + 'B';
     if (v >= 1e6) return +(v / 1e6).toPrecision(3) + 'M';
     if (v >= 1e3) return +(v / 1e3).toPrecision(3) + 'K';
     return String(v);
@@ -45,7 +48,8 @@
   const el = {
     status: $('status'), statusText: $('statusText'),
     price: $('price'), priceArrow: $('priceArrow'), priceChange: $('priceChange'),
-    coinSeg: $('coinSeg'), windowSeg: $('windowSeg'), sizeSeg: $('sizeSeg'), note: $('note'),
+    coinBtn: $('coinBtn'), coinDialog: $('coinDialog'), coinSearch: $('coinSearch'), coinList: $('coinList'), coinCount: $('coinCount'),
+    windowSeg: $('windowSeg'), sizeSeg: $('sizeSeg'), note: $('note'),
     netTitle: $('netTitle'), heroArrow: $('heroArrow'), heroValue: $('heroValue'), heroSub: $('heroSub'),
     split: $('split'), splitBuy: $('splitBuy'), splitSell: $('splitSell'),
     buyVol: $('buyVol'), buyCount: $('buyCount'), sellVol: $('sellVol'), sellCount: $('sellCount'),
@@ -59,14 +63,17 @@
   const ui = { win: 2, size: 0, sel: null }; // sel: { t0, pinned } = the column being read
   if (WINDOWS[saved.win]) ui.win = saved.win;
   if (SIZES[saved.size]) ui.size = saved.size;
-  function saveUi(coinId) {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ coin: coinId || coin.id, win: ui.win, size: ui.size })); } catch (e) { /* ignore */ }
+  function saveUi(nextCoin) {
+    const chosen = nextCoin || coin;
+    const lately = nextCoin ? FC.rememberCoin(recent, nextCoin.id) : recent;
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ coin: chosen, recent: lately, win: ui.win, size: ui.size })); } catch (e) { /* ignore */ }
   }
 
   // The coin's symbol, wherever the page names a unit.
   for (const node of document.querySelectorAll('[data-coin]')) node.textContent = coin.id;
   for (const node of document.querySelectorAll('[data-coin-name]')) node.textContent = coin.name;
   $('sizeFilter').setAttribute('aria-label', 'Smallest trade to count, in ' + coin.id);
+  $('feedsText').textContent = coin.bitstamp ? 'feeds of Coinbase (CB) and Bitstamp (BS)' : 'feed of Coinbase (CB)';
 
   // ---------- data ----------
 
@@ -87,7 +94,9 @@
     };
   }
   // Listed in the order price is taken from.
-  const venues = { coinbase: makeVenue('coinbase', 'Coinbase', 8000), bitstamp: makeVenue('bitstamp', 'Bitstamp', 20000) };
+  // A coin Bitstamp does not trade runs on Coinbase alone.
+  const venues = { coinbase: makeVenue('coinbase', 'Coinbase', 8000) };
+  if (coin.bitstamp) venues.bitstamp = makeVenue('bitstamp', 'Bitstamp', 20000);
 
   const validTrade = (t) => Number.isFinite(t.id) && Number.isFinite(t.ts) && t.size > 0 && t.price > 0;
 
@@ -280,7 +289,7 @@
   }
   // Coins worth less than a dollar need more decimals to show a move at all.
   function fmtPriceBare(p) {
-    const d = p >= 1 ? 2 : p >= 0.1 ? 4 : 5;
+    const d = p >= 1 ? 2 : p >= 0.1 ? 4 : p >= 0.01 ? 5 : Math.min(12, Math.ceil(-Math.log10(p)) + 2);
     return p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   const fmtPrice = (p) => '$' + fmtPriceBare(p);
@@ -348,6 +357,7 @@
       const loading = choice.rows.filter((r) => r.use && r.loading && !r.covered);
       if (loading.length) parts.push('Loading earlier trades. Complete from ' + clock(latest(loading), true) + ' so far.');
     }
+    if (!coin.bitstamp) parts.push('Bitstamp does not list ' + coin.id + ', so this is Coinbase only.');
     el.note.hidden = !parts.length;
     setText(el.note, parts.join(' '));
   }
@@ -653,20 +663,77 @@
       container.append(b);
     });
   }
-  // The coin picker. Another coin means new feeds and an empty hour, so the page starts over.
-  COINS.forEach((c) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = c.id;
-    b.title = c.name;
-    b.setAttribute('aria-pressed', String(c.id === coin.id));
-    b.addEventListener('click', () => {
-      if (c.id === coin.id) return;
-      saveUi(c.id);
+  // ---------- the coin picker ----------
+
+  // A button showing the coin, which opens the whole list with a search box. The list is every
+  // coin Coinbase trades against the dollar, with Bitstamp added where it trades the coin too.
+  // It starts from the last good copy (or the built-in five) and is refreshed when opened.
+  const COINS_KEY = 'flo-coins';
+  let coins = FC.COINS;
+  try {
+    const kept = JSON.parse(localStorage.getItem(COINS_KEY) || 'null');
+    if (kept && Array.isArray(kept.coins) && kept.coins.length) coins = kept.coins;
+  } catch (e) { /* carry on with the built-in list */ }
+  const orNull = (promise) => promise.then((value) => value, () => null);
+  let listAsked = false;
+  function refreshCoins() {
+    if (listAsked) return;
+    listAsked = true;
+    Promise.all([orNull(fetchJson(FC.LISTS.coinbaseProducts)), orNull(fetchJson(FC.LISTS.coinbaseCurrencies)), orNull(fetchJson(FC.LISTS.bitstampPairs))])
+      .then(([products, currencies, pairs]) => {
+        const list = FC.buildCoins(products, currencies, pairs, coins);
+        if (!list.length) return;
+        coins = list;
+        try { localStorage.setItem(COINS_KEY, JSON.stringify({ coins: list })); } catch (e) { /* ignore */ }
+        drawCoins();
+      });
+  }
+  // Another coin means new feeds and an empty hour, so the page starts over. A coin with no
+  // size steps yet gets them from its price first.
+  async function chooseCoin(c) {
+    if (c.id === coin.id) { el.coinDialog.close(); return; }
+    setText(el.coinCount, 'Opening ' + c.id + '\u2026');
+    try {
+      let ready = c;
+      if (!c.edges) {
+        const ticker = await fetchJson(FC.coinbaseTickerUrl(c.coinbase));
+        const edges = FC.stepsForPrice(parseFloat(ticker.price));
+        if (!edges) throw new Error('no price');
+        ready = Object.assign({}, c, { edges });
+      }
+      saveUi(ready);
       location.reload();
-    });
-    el.coinSeg.append(b);
+    } catch (e) {
+      setText(el.coinCount, 'Could not read the price of ' + c.id + ' just now, so it was not opened. Try again.');
+    }
+  }
+  function drawCoins() {
+    const q = el.coinSearch.value;
+    const found = FC.searchCoins(coins, q, recent);
+    setText(el.coinCount, q.trim() ? found.length + ' of ' + coins.length + ' coins' : coins.length + ' coins, the ones you chose lately first');
+    el.coinList.textContent = '';
+    for (const c of found.slice(0, 400)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'coin-row';
+      if (c.id === coin.id) b.setAttribute('aria-current', 'true');
+      const sym = document.createElement('strong'); sym.textContent = c.id;
+      const name = document.createElement('span'); name.textContent = c.name;
+      const where = document.createElement('span'); where.className = 'muted'; where.textContent = c.bitstamp ? 'Coinbase + Bitstamp' : 'Coinbase';
+      b.append(sym, name, where);
+      b.addEventListener('click', () => chooseCoin(c));
+      el.coinList.append(b);
+    }
+  }
+  el.coinBtn.addEventListener('click', () => {
+    el.coinSearch.value = '';
+    drawCoins();
+    el.coinDialog.showModal();
+    refreshCoins();
   });
+  el.coinSearch.addEventListener('input', drawCoins);
+  $('coinClose').addEventListener('click', () => el.coinDialog.close());
+
   buildSeg(el.windowSeg, WINDOWS, () => ui.win, (i) => { ui.win = i; });
   buildSeg(el.sizeSeg, SIZES, () => ui.size, (i) => { ui.size = i; });
 
@@ -716,7 +783,7 @@
     }
     if (now - lastBeat > 8000) {
       lastBeat = now;
-      const ws = venues.bitstamp.ws; // Bitstamp is quiet between trades, so ask it to answer
+      const ws = venues.bitstamp && venues.bitstamp.ws; // Bitstamp is quiet between trades, so ask it to answer
       if (ws && ws.readyState === 1) ws.send('{"event":"bts:heartbeat"}');
     }
     if (now - lastPrune > 30000) { lastPrune = now; for (const key in venues) venues[key].store.prune(now); }
@@ -740,6 +807,5 @@
   });
 
   render();
-  connect('coinbase');
-  connect('bitstamp');
+  for (const key in venues) connect(key);
 })();

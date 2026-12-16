@@ -38,7 +38,8 @@ export function fmtUsd(v) {
 
 // A price in dollars. Coins worth less than a dollar need more decimals to show a move at all.
 export function fmtPriceBare(p) {
-  const d = p >= 1 ? 2 : p >= 0.1 ? 4 : 5;
+  // Below a cent, three figures after the leading zeros.
+  const d = p >= 1 ? 2 : p >= 0.1 ? 4 : p >= 0.01 ? 5 : Math.min(12, Math.ceil(-Math.log10(p)) + 2);
   return p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 export const fmtPrice = (p) => '$' + fmtPriceBare(p);
@@ -52,6 +53,7 @@ export function fmtSize(s) {
 
 // A trade size step as a short label: 0.01, 500, 5K, 1M.
 export function fmtStep(v) {
+  if (v >= 1e9) return +(v / 1e9).toPrecision(3) + 'B';
   if (v >= 1e6) return +(v / 1e6).toPrecision(3) + 'M';
   if (v >= 1e3) return +(v / 1e3).toPrecision(3) + 'K';
   return String(v);

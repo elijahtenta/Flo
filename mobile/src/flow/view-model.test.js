@@ -214,3 +214,16 @@ test('a view says which coin it is for, and a size filter uses that coin\'s step
   // Left unnamed, a view is Bitcoin's.
   assert.equal(buildView(pair(), NOW, WIN_15M, ALL).coin, 'BTC');
 });
+
+test('a coin only Coinbase trades shows Coinbase alone and says why', () => {
+  const aero = { id: 'AERO', name: 'Aerodrome Finance', coinbase: 'AERO-USD', bitstamp: null, edges: FC.stepsForPrice(0.62) };
+  const venues = [venue('coinbase', 'Coinbase', { store: new FC.FlowStore({ edges: aero.edges }) })];
+  venues[0].store.addPrint({ venue: 'coinbase', ts: T0 + 1000, side: 'buy', size: 1200, price: 0.62, fills: 1 });
+  const view = buildView(venues, NOW, WIN_15M, sizesFor(aero)[0], aero);
+  assert.deepEqual(view.status, { state: 'live', text: 'Live · Coinbase' });
+  assert.equal(view.note, 'Bitstamp does not list AERO, so this is Coinbase only.');
+  assert.equal(view.net.value, '+1,200');
+  assert.deepEqual(sizesFor(aero).map((s) => s.label), ['All', '1K+', '10K+', '100K+']);
+  // A coin on both exchanges gets no such note.
+  assert.equal(buildView(pair(), NOW, WIN_15M, ALL).note, null);
+});

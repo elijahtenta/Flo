@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { createEngine } from '@/flow/engine';
-import { COINS, WINDOWS, buildView, sizesFor } from '@/flow/view-model';
+import { WINDOWS, buildView, sizesFor } from '@/flow/view-model';
 
 // Runs the live feeds for one coin for as long as the screen is mounted and hands back what to
 // draw, refreshed about twice a second while trades arrive and once a second when quiet.
 // Choosing another coin stops the feeds and starts new ones with nothing carried over.
-export function useOrderFlow(coinIndex, winIndex, sizeIndex) {
-  const coin = COINS[coinIndex];
+// `coin` is one coin from the list, with its size steps; keep the same object while it is shown.
+export function useOrderFlow(coin, winIndex, sizeIndex) {
   const engine = useMemo(() => createEngine(coin), [coin]);
   const [view, setView] = useState(() => buildView(engine.venues, Date.now(), WINDOWS[winIndex], sizesFor(coin)[sizeIndex], coin));
 

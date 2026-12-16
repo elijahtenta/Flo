@@ -39,9 +39,9 @@ export function createEngine(coin = FC.COINS[0]) {
       grouper: new FC.PrintGrouper({ onPrint: (p) => { store.addPrint(p); dirty = true; } }),
     };
   }
-  // Listed in the order price is taken from.
-  const venues = [makeVenue('coinbase', 'Coinbase', 8000), makeVenue('bitstamp', 'Bitstamp', 20000)];
-  const bitstamp = venues[1];
+  // Listed in the order price is taken from. A coin Bitstamp does not trade runs on Coinbase alone.
+  const venues = [makeVenue('coinbase', 'Coinbase', 8000)].concat(coin.bitstamp ? [makeVenue('bitstamp', 'Bitstamp', 20000)] : []);
+  const bitstamp = venues.find((v) => v.key === 'bitstamp') || null;
 
   function live(v, t) {
     if (!validTrade(t)) return;
@@ -194,7 +194,7 @@ export function createEngine(coin = FC.COINS[0]) {
     }
     if (now - lastBeat > 8000) {
       lastBeat = now;
-      const ws = bitstamp.ws; // Bitstamp is quiet between trades, so ask it to answer
+      const ws = bitstamp && bitstamp.ws; // Bitstamp is quiet between trades, so ask it to answer
       if (ws && ws.readyState === 1) ws.send('{"event":"bts:heartbeat"}');
     }
     if (now - lastPrune > 30000) {

@@ -1,8 +1,10 @@
 # Flo
 
 Flo is a live view of crypto buying versus selling, built with React Native and Expo. It reads the
-public trade feeds of Coinbase and Bitstamp directly from the phone, for Bitcoin (the default),
-Ethereum, Solana, XRP or Dogecoin against US dollars. Pick the coin at the top of the screen. There is no account, key or
+public trade feeds of Coinbase and Bitstamp directly from the phone, for every coin Coinbase
+trades against the US dollar. Bitcoin is the default. Press the coin at the top of the screen to
+open the list and search it by symbol or name; a coin Bitstamp does not list is shown from
+Coinbase alone. There is no account, key or
 server of its own.
 
 ## Run it
@@ -85,7 +87,8 @@ has a tinted row.
 
 - A **buy** is an order that took the price on offer; a **sell** is one that took the bid.
 - **Net flow** is the coin bought minus the coin sold over the chosen window.
-- **Trade size** steps are each coin's own, set near $500, $5,000 and $50,000 of that coin.
+- **Trade size** steps are each coin's own, worked out from its price to sit near $500, $5,000
+  and $50,000 of that coin.
 - The pieces of one order are shown as one trade.
 - An exchange is counted only once its trades for the whole window are loaded. The line under the
   price names the exchanges being counted.
